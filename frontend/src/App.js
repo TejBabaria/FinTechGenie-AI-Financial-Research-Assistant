@@ -1,4 +1,4 @@
-import React, { useContext } from 'react';
+import React, { useContext, useEffect } from 'react';
 import { BrowserRouter as Router, Routes, Route } from 'react-router-dom';
 import { ThemeProvider as StyledThemeProvider } from 'styled-components';
 import { ThemeProvider, ThemeContext } from './context/ThemeContext';
@@ -9,6 +9,7 @@ import theme from './styles/theme';
 import Header from './components/Header';
 import Footer from './components/Footer';
 import GeminiChat from './components/GeminiChat';
+import FloatingChat from './components/FloatingChat';
 
 // Import all page components
 import Home from './pages/Home';
@@ -22,6 +23,15 @@ import Reports from './pages/Reports';
 
 const ThemedApp = () => {
   const { isDarkMode } = useContext(ThemeContext);
+
+  useEffect(() => {
+    const handleMouseMove = (e) => {
+      document.documentElement.style.setProperty('--mouse-x', `${e.clientX}px`);
+      document.documentElement.style.setProperty('--mouse-y', `${e.clientY}px`);
+    };
+    window.addEventListener('mousemove', handleMouseMove);
+    return () => window.removeEventListener('mousemove', handleMouseMove);
+  }, []);
   
   return (
     <StyledThemeProvider theme={isDarkMode ? darkTheme : lightTheme}>
@@ -42,6 +52,7 @@ const ThemedApp = () => {
           </Routes>
         </main>
         <Footer />
+        <FloatingChat />
       </Router>
     </StyledThemeProvider>
   );

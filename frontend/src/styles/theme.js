@@ -38,19 +38,20 @@ const theme = {
   },
 };
 
-// Light theme
+// Light theme (FactWise-inspired warm stone + ink-blue accent)
 export const lightTheme = {
   colors: {
-    primary: '#4F46E5',
-    secondary: '#10B981',
-    background: '#FFFFFF',
-    backgroundAlt: '#F9FAFB',
-    text: '#1F2937',
-    textLight: '#6B7280',
-    border: '#E5E7EB',
-    error: '#EF4444',
-    success: '#10B981',
-    warning: '#F59E0B',
+    primary: '#0066eb',
+    secondary: '#005ecb',
+    background: '#f4f7ff',
+    backgroundAlt: '#ffffff',
+    cardBg: '#ffffff',
+    text: '#20242c',
+    textLight: '#566070',
+    border: 'rgba(25, 33, 46, 0.12)',
+    error: '#dc2626',
+    success: '#16a34a',
+    warning: '#d97706',
   },
   shadows: {
     small: '0 1px 3px rgba(0, 0, 0, 0.1)',
@@ -85,19 +86,20 @@ export const lightTheme = {
   }
 };
 
-// Dark theme
+// Dark theme (FactWise obsidian dark)
 export const darkTheme = {
   colors: {
-    primary: '#6366F1',
-    secondary: '#10B981',
-    background: '#111827',
-    backgroundAlt: '#1F2937',
-    text: '#F9FAFB',
-    textLight: '#9CA3AF',
-    border: '#374151',
-    error: '#F87171',
-    success: '#34D399',
-    warning: '#FBBF24',
+    primary: '#0066eb',
+    secondary: '#3b82f6',
+    background: '#090b10',
+    backgroundAlt: '#11141c',
+    cardBg: '#11141c',
+    text: '#f8fafc',
+    textLight: '#8a94a3',
+    border: 'rgba(255, 255, 255, 0.09)',
+    error: '#f87171',
+    success: '#34d399',
+    warning: '#fbbf24',
   },
   shadows: {
     small: '0 1px 3px rgba(0, 0, 0, 0.3)',

@@ -3,36 +3,56 @@ import styled from 'styled-components';
 import { FiSun, FiMoon } from 'react-icons/fi';
 import { ThemeContext } from '../context/ThemeContext';
 
-const ToggleButton = styled.button`
-  background: none;
-  border: none;
-  cursor: pointer;
+const PillContainer = styled.div`
+  display: inline-flex;
+  align-items: center;
+  padding: 3px;
+  border-radius: 9999px;
+  background: ${props => props.theme.colors.backgroundAlt};
+  border: 1px solid ${props => props.theme.colors.border};
+  gap: 2px;
+`;
+
+const ModeButton = styled.button`
   display: flex;
   align-items: center;
   justify-content: center;
-  color: ${props => props.theme.colors.text};
-  font-size: 1.25rem;
-  padding: 0.5rem;
-  border-radius: ${props => props.theme.borderRadius.full};
-  transition: ${props => props.theme.transitions.default};
-  
+  width: 30px;
+  height: 28px;
+  border-radius: 9999px;
+  border: none;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  background: ${props => props.active ? `${props.theme.colors.primary}22` : 'transparent'};
+  color: ${props => props.active ? props.theme.colors.primary : props.theme.colors.textLight};
+
   &:hover {
-    background-color: ${props => props.theme.colors.backgroundAlt};
-  }
-  
-  &:focus {
-    outline: none;
-    box-shadow: 0 0 0 2px ${props => props.theme.colors.primary};
+    color: ${props => props.theme.colors.primary};
   }
 `;
 
 const ThemeToggle = () => {
   const { isDarkMode, toggleTheme } = useContext(ThemeContext);
-  
+
   return (
-    <ToggleButton onClick={toggleTheme} aria-label={`Switch to ${isDarkMode ? 'light' : 'dark'} mode`}>
-      {isDarkMode ? <FiSun /> : <FiMoon />}
-    </ToggleButton>
+    <PillContainer role="group" aria-label="Theme toggle">
+      <ModeButton
+        type="button"
+        active={!isDarkMode}
+        onClick={() => isDarkMode && toggleTheme()}
+        title="Light Mode"
+      >
+        <FiSun size={15} />
+      </ModeButton>
+      <ModeButton
+        type="button"
+        active={isDarkMode}
+        onClick={() => !isDarkMode && toggleTheme()}
+        title="Dark Mode"
+      >
+        <FiMoon size={15} />
+      </ModeButton>
+    </PillContainer>
   );
 };
 

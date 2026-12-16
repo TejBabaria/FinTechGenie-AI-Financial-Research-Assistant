@@ -8,45 +8,49 @@ const Wrapper = styled.div`
 
 const StyledInput = styled.input`
   width: 100%;
-  padding: 0.75rem;
+  padding: 0.75rem 0.9rem;
   border: 1px solid ${props => props.theme.colors.border};
-  border-radius: ${props => props.theme.borderRadius.small};
-  font-size: 1rem;
-  background-color: ${props => props.theme.colors.background};
+  border-radius: 8px;
+  font-size: 0.95rem;
+  background-color: ${props => props.theme.colors.backgroundAlt || props.theme.colors.background};
   color: ${props => props.theme.colors.text};
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
 
   &:focus {
     outline: none;
     border-color: ${props => props.theme.colors.primary};
+    box-shadow: 0 0 0 3px rgba(0, 122, 255, 0.22);
   }
 `;
 
 const Dropdown = styled.ul`
   position: absolute;
-  top: 100%;
+  top: calc(100% + 6px);
   left: 0;
   right: 0;
-  max-height: 220px;
+  max-height: 250px;
   overflow-y: auto;
-  background: ${props => props.theme.colors.cardBg || props.theme.colors.background};
+  background: ${props => props.theme.colors.cardBg || props.theme.colors.backgroundAlt};
   border: 1px solid ${props => props.theme.colors.border};
-  border-top: none;
-  border-radius: 0 0 8px 8px;
+  border-radius: 14px;
   list-style: none;
   margin: 0;
-  padding: 0;
+  padding: 6px;
   z-index: 50;
-  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.15);
+  box-shadow: 0 14px 32px rgba(0, 0, 0, 0.22);
 `;
 
 const OptionItem = styled.li`
-  padding: 0.65rem 0.75rem;
+  padding: 0.6rem 0.85rem;
+  border-radius: 8px;
   cursor: pointer;
-  font-size: 0.95rem;
+  font-size: 0.9rem;
+  font-weight: 500;
   color: ${props => props.theme.colors.text};
+  transition: background-color 0.15s ease, color 0.15s ease;
 
   &:hover {
-    background-color: ${props => props.theme.colors.primary}22;
+    background-color: ${props => props.theme.colors.primary}20;
     color: ${props => props.theme.colors.primary};
   }
 `;

@@ -5,6 +5,8 @@ import { fetchNews } from '../services/api';
 import { FiLoader, FiAlertCircle, FiCalendar, FiExternalLink, FiRefreshCw } from 'react-icons/fi';
 import Card from '../components/Card';
 import Button from '../components/Button';
+import StockAutocomplete from '../components/StockAutocomplete';
+import { INDIAN_STOCKS } from '../data/indianStocks';
 import {
   Chart as ChartJS,
   CategoryScale,
@@ -591,13 +593,14 @@ const News = () => {
           
           <form onSubmit={handleSubmit}>
             <FormGroup>
-              <Label htmlFor="symbol">Stock Symbol</Label>
-              <StockSymbolInput
+              <Label htmlFor="symbol">Stock Name</Label>
+              <StockAutocomplete
                 id="symbol"
-                type="text"
                 value={symbol}
-                onChange={(e) => setSymbol(e.target.value.toUpperCase())}
-                placeholder="e.g., TATAMOTORS, RELIANCE, NIFTY"
+                onChange={setSymbol}
+                options={INDIAN_STOCKS}
+                placeholder="Start typing a stock (e.g., Tata Motors, Reliance)"
+                strict={true}
               />
             </FormGroup>
             

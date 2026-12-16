@@ -11,6 +11,13 @@ const GlobalStyle = createGlobalStyle`
     font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen,
       Ubuntu, Cantarell, 'Open Sans', 'Helvetica Neue', sans-serif;
     background-color: ${props => props.theme.colors.background};
+    background-image:
+      radial-gradient(420px circle at var(--mouse-x, 50%) var(--mouse-y, -200px), rgba(0, 102, 235, 0.09), transparent 70%),
+      radial-gradient(ellipse 70% 45% at 50% -10%, rgba(0, 102, 235, 0.07), transparent 65%),
+      linear-gradient(to right, rgba(148, 163, 184, 0.045) 1px, transparent 1px),
+      linear-gradient(to bottom, rgba(148, 163, 184, 0.045) 1px, transparent 1px);
+    background-size: 100% 100%, 100% 100%, 44px 44px, 44px 44px;
+    background-attachment: fixed;
     color: ${props => props.theme.colors.text};
     transition: background-color 0.3s ease, color 0.3s ease;
   }
@@ -31,6 +38,16 @@ const GlobalStyle = createGlobalStyle`
   
   p {
     margin-bottom: 1rem;
+  }
+
+  input, select, textarea {
+    background-color: ${props => props.theme.colors.backgroundAlt} !important;
+    color: ${props => props.theme.colors.text} !important;
+    border-color: ${props => props.theme.colors.border};
+  }
+
+  input::placeholder, textarea::placeholder {
+    color: ${props => props.theme.colors.textLight};
   }
   
   .container {

@@ -1,17 +1,15 @@
 import React from 'react';
 import styled from 'styled-components';
-import { Link, NavLink } from 'react-router-dom';
-import { FiFileText, FiDatabase, FiList, FiInfo, FiRss } from 'react-icons/fi';
+import { Link, NavLink, useLocation } from 'react-router-dom';
+import { motion } from 'framer-motion';
+import { FiFileText, FiDatabase, FiList, FiInfo, FiRss, FiMessageSquare } from 'react-icons/fi';
 import ThemeToggle from './ThemeToggle';
-import { FiMessageSquare } from 'react-icons/fi';
 
 const HeaderContainer = styled.header`
-  background-color: ${props => props.theme.colors.background};
-  box-shadow: ${props => props.theme.shadows.small};
+  background-color: transparent;
   padding: 1rem 0;
-  position: sticky;
-  top: 0;
-  z-index: 100;
+  position: relative;
+  z-index: 90;
 `;
 
 const HeaderContent = styled.div`
@@ -39,37 +37,76 @@ const Logo = styled(Link)`
 `;
 
 const Nav = styled.nav`
+  position: fixed;
+  top: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 100;
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: 0.25rem;
+  padding: 0.3rem;
+  border-radius: 9999px;
+  background: ${props => props.theme.colors.backgroundAlt};
+  border: 1px solid ${props => props.theme.colors.border};
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.14);
+  backdrop-filter: blur(12px);
 `;
 
 const NavItem = styled(NavLink)`
+  position: relative;
   display: flex;
   align-items: center;
-  padding: 0.45rem 0.75rem;
-  font-size: 0.92rem;
+  padding: 0.5rem 0.9rem;
+  font-size: 0.88rem;
   color: ${props => props.theme.colors.textLight};
   text-decoration: none;
-  border-radius: ${props => props.theme.borderRadius.medium};
-  transition: ${props => props.theme.transitions.default};
+  border-radius: 9999px;
+  transition: color 0.2s ease;
   white-space: nowrap;
+  z-index: 1;
   
   svg {
-    margin-right: 0.5rem;
+    margin-right: 0.45rem;
   }
   
   &:hover {
-    color: ${props => props.theme.colors.primary};
-    background-color: ${props => props.theme.colors.backgroundAlt};
+    color: ${props => props.theme.colors.text};
     text-decoration: none;
   }
   
   &.active {
     color: ${props => props.theme.colors.primary};
-    background-color: ${props => props.theme.colors.primary}22;
-    font-weight: 500;
+    font-weight: 600;
+  }
+`;
+
+const ActivePill = styled(motion.span)`
+  position: absolute;
+  inset: 0;
+  border-radius: 9999px;
+  background: linear-gradient(135deg, ${props => props.theme.colors.primary}26, ${props => props.theme.colors.secondary}1a);
+  border: 1px solid ${props => props.theme.colors.primary}44;
+  z-index: -1;
+`;
+
+const InfoIconLink = styled(NavLink)`
+  width: 36px;
+  height: 36px;
+  border-radius: 9999px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: ${props => props.theme.colors.textLight};
+  background: ${props => props.theme.colors.backgroundAlt};
+  border: 1px solid ${props => props.theme.colors.border};
+  transition: all 0.2s ease;
+
+  &:hover, &.active {
+    color: ${props => props.theme.colors.primary};
+    border-color: ${props => props.theme.colors.primary}55;
+    background: ${props => props.theme.colors.primary}18;
   }
 `;
 
@@ -80,6 +117,14 @@ const RightSection = styled.div`
 `;
 
 const Header = () => {
+  const { pathname } = useLocation();
+  const navItems = [
+    { to: '/generate-report', label: 'Generate Report', icon: <FiFileText /> },
+    { to: '/index-data', label: 'Index Data', icon: <FiDatabase /> },
+    { to: '/view-reports', label: 'News', icon: <FiList /> },
+    { to: '/news', label: 'Stock Information', icon: <FiRss /> },
+  ];
+
   return (
     <HeaderContainer>
       <div className="container">
@@ -87,34 +132,28 @@ const Header = () => {
           <Logo to="/">VittSaar</Logo>
           
           <Nav>
-            <NavItem to="/generate-report">
-              <FiFileText />
-              Generate Report
-            </NavItem>
-            <NavItem to="/index-data">
-              <FiDatabase />
-              Index Data
-            </NavItem>
-            <NavItem to="/view-reports">
-              <FiList />
-              News
-            </NavItem>
-            <NavItem to="/news">
-              <FiRss />
-              Stock Information
-            </NavItem>
-            <NavItem to="/about">
-              <FiInfo />
-              About
-            </NavItem>
-            <NavItem to="/chat">
-              <FiMessageSquare />
-              Chat
-            </NavItem>
+            {navItems.map((item) => {
+              const isActive = pathname === item.to;
+              return (
+                <NavItem key={item.to} to={item.to}>
+                  {isActive && (
+                    <ActivePill
+                      layoutId="activeNavPill"
+                      transition={{ type: 'spring', stiffness: 380, damping: 30 }}
+                    />
+                  )}
+                  {item.icon}
+                  {item.label}
+                </NavItem>
+              );
+            })}
           </Nav>
           
           <RightSection>
             <ThemeToggle />
+            <InfoIconLink to="/about" title="About VittSaar">
+              <FiInfo size={17} />
+            </InfoIconLink>
           </RightSection>
         </HeaderContent>
       </div>

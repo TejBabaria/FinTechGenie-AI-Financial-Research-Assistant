@@ -1,7 +1,13 @@
 import nseStocks from './nse_stocks.json';
 
-// Official NSE-listed equities (2,651 companies from NSE EQUITY_L.csv)
-export const INDIAN_STOCKS = nseStocks;
+const INDIAN_INDICES = [
+  "NIFTY 50", "SENSEX", "NIFTY BANK", "NIFTY IT", "NIFTY AUTO",
+  "NIFTY PHARMA", "NIFTY FMCG", "NIFTY FIN SERVICE", "NIFTY METAL",
+  "NIFTY NEXT 50", "NIFTY 500", "NIFTY MIDCAP 100", "NIFTY SMALLCAP 100", "INDIA VIX"
+];
+
+// Official NSE-listed equities (2,651 companies) + major Indian indices
+export const INDIAN_STOCKS = Array.from(new Set([...nseStocks, ...INDIAN_INDICES])).sort();
 
 const GLOBAL_COMPANIES = [
   "Apple", "Microsoft", "Alphabet (Google)", "Amazon", "NVIDIA", "Meta Platforms",
