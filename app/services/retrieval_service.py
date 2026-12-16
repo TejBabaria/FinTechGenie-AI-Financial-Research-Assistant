@@ -1,5 +1,5 @@
+import google.generativeai as genai
 from pinecone import Pinecone, ServerlessSpec
-from sentence_transformers import SentenceTransformer
 from app.core.config import settings
 from typing import List, Dict, Any
 import logging
@@ -9,11 +9,8 @@ class RetrievalService:
         # Initialize Pinecone with the new API
         self.pc = Pinecone(api_key=settings.PINECONE_API_KEY)
         
-        # Get the embedding model first to determine dimension
-        try:
-            self.embedding_model = SentenceTransformer(settings.EMBEDDING_MODEL, local_files_only=True)
-        except Exception:
-            self.embedding_model = SentenceTransformer(settings.EMBEDDING_MODEL)
+        # Configure Gemini for lightweight API-based embeddings (fits 512MB RAM)
+        genai.configure(api_key=settings.GEMINI_API_KEY)
         self.dimension = len(self.get_embedding("test"))  # Get dimension from a test embedding
         
         # Check if index exists
@@ -59,8 +56,12 @@ class RetrievalService:
         self.index = self.pc.Index(settings.PINECONE_INDEX_NAME)
     
     def get_embedding(self, text: str) -> List[float]:
-        """Generate embedding for a text string"""
-        return self.embedding_model.encode(text).tolist()
+        """Generate embedding for a text string using Gemini API"""
+        result = genai.embed_content(
+            model="models/text-embedding-004",
+            content=text
+        )
+        return result["embedding"]
     
     async def index_document(self, document: Dict[str, Any]) -> str:
         """

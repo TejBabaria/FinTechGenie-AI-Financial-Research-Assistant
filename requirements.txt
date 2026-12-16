@@ -3,7 +3,6 @@ uvicorn
 python-dotenv
 google-generativeai
 pinecone
-sentence-transformers
 pydantic
 python-multipart
 pandas
