@@ -39,6 +39,10 @@ const ComparisonContainer = styled.div`
   grid-template-columns: 1fr 1fr;
   gap: 2rem;
   margin-top: 2rem;
+
+  @media (max-width: 768px) {
+    grid-template-columns: 1fr;
+  }
 `;
 
 // Add this styled component
@@ -131,6 +135,10 @@ const StockComparison = () => {
       setError('Please select valid stocks from the dropdown list');
       return;
     }
+    if (stock1 === stock2) {
+      setError('Please select two different stocks to compare');
+      return;
+    }
     
     setLoading(true);
     setError('');
@@ -143,7 +151,7 @@ const StockComparison = () => {
       ]);
   
       if (!stock1Data?.data?.[0] || !stock2Data?.data?.[0]) {
-        throw new Error('Could not fetch data for one or both stocks');
+        throw new Error('Could not fetch data for one or both stocks (note: market indices like NIFTY 50 are not supported by the equity API)');
       }
   
       setComparisonData({
@@ -163,17 +171,29 @@ const StockComparison = () => {
 
     const { stock1: data1, stock2: data2 } = comparisonData;
 
-    // Helper function to get market cap value
-    const getMarketCap = (data) => {
-      const marketCap = data.raw_data?.companyProfile?.peerCompanyList?.[0]?.marketCap;
-      return typeof marketCap === 'string' ? 
-        parseFloat(marketCap.replace(/[^\d.]/g, '')) : 
-        parseFloat(marketCap || 0);
+    // Helper function to find the matching company entry (avoiding competitor[0] mismatch)
+    const findSelfPeer = (data) => {
+      const peers = data.raw_data?.companyProfile?.peerCompanyList || [];
+      const name = (data.raw_data?.companyName || '').toLowerCase();
+      return peers.find(p =>
+        (p.companyName || '').toLowerCase() === name ||
+        (name && (p.companyName || '').toLowerCase().includes(name.split(' ')[0]))
+      ) || null;
     };
 
-    // Helper function to get PE ratio
+    const getMarketCap = (data) => {
+      const selfPeer = findSelfPeer(data);
+      const marketCap = selfPeer?.marketCap;
+      if (!marketCap) return 'N/A';
+      return typeof marketCap === 'string'
+        ? parseFloat(marketCap.replace(/[^\d.]/g, ''))
+        : parseFloat(marketCap);
+    };
+
     const getPERatio = (data) => {
-      return parseFloat(data.raw_data?.companyProfile?.peerCompanyList?.[0]?.priceToEarningsValueRatio || 0);
+      const selfPeer = findSelfPeer(data);
+      const pe = selfPeer?.priceToEarningsValueRatio;
+      return pe ? parseFloat(pe) : 'N/A';
     };
 
     return (

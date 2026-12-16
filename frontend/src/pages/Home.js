@@ -36,17 +36,12 @@ ChartJS.register(
 
 // Add these new styled components after the existing imports
 const FloatingElement = styled(motion.div)`
-  position: absolute;
-  width: ${props => props.size || '50px'};
-  height: ${props => props.size || '50px'};
-  background: linear-gradient(135deg, rgba(147, 51, 234, 0.2), rgba(220, 38, 38, 0.1));
-  border-radius: 50%;
-  pointer-events: none;
+  display: none;
 `;
 
 const HeroSection = styled.section`
   padding: 10rem 0;
-  background: linear-gradient(135deg, rgba(147, 51, 234, 0.05), rgba(220, 38, 38, 0.05));
+  background: transparent;
   text-align: center;
   min-height: 80vh;
   display: flex;
@@ -55,12 +50,11 @@ const HeroSection = styled.section`
   overflow: hidden;
 `;
 
-// Update CTASection background
-// Keep this first declaration with purple-reddish gradient
 const CTASection = styled.section`
   padding: 5rem 0;
   text-align: center;
-  background: linear-gradient(135deg, rgba(147, 51, 234, 0.1), rgba(220, 38, 38, 0.1));
+  background: rgba(0, 102, 235, 0.06);
+  border: 1px solid ${props => props.theme.colors.border};
   border-radius: ${props => props.theme.borderRadius.large};
   margin: 0 1.5rem 5rem;
 `;
@@ -68,9 +62,7 @@ const CTASection = styled.section`
 const HeroTitle = styled(motion.h1)`
   font-size: 3rem;
   margin-bottom: 1.5rem;
-  background: linear-gradient(to right, ${props => props.theme.colors.primary}, ${props => props.theme.colors.secondary});
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
+  color: ${props => props.theme.colors.text};
   
   @media (max-width: ${props => props.theme.breakpoints.md}) {
     font-size: 2.5rem;

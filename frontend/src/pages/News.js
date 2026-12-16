@@ -583,7 +583,7 @@ const News = () => {
   return (
     <PageContainer>
       <div className="container">
-        <PageTitle>Financial News</PageTitle>
+        <PageTitle>Stock Information</PageTitle>
         
         <ApiInfoBox>
           <ApiInfoTitle>Stock Information</ApiInfoTitle>

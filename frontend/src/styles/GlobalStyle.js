@@ -8,8 +8,7 @@ const GlobalStyle = createGlobalStyle`
   }
   
   body {
-    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen,
-      Ubuntu, Cantarell, 'Open Sans', 'Helvetica Neue', sans-serif;
+    font-family: 'DM Sans', 'Segoe UI', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
     background-color: ${props => props.theme.colors.background};
     background-image:
       radial-gradient(420px circle at var(--mouse-x, 50%) var(--mouse-y, -200px), rgba(0, 102, 235, 0.09), transparent 70%),
@@ -38,16 +37,17 @@ const GlobalStyle = createGlobalStyle`
   
   p {
     margin-bottom: 1rem;
+    text-wrap: pretty;
   }
 
   input, select, textarea {
-    background-color: ${props => props.theme.colors.backgroundAlt} !important;
+    background-color: ${props => props.theme.colors.inputBg || props.theme.colors.backgroundAlt} !important;
     color: ${props => props.theme.colors.text} !important;
     border-color: ${props => props.theme.colors.border};
   }
 
   input::placeholder, textarea::placeholder {
-    color: ${props => props.theme.colors.textLight};
+    color: ${props => props.theme.colors.textMuted || props.theme.colors.textLight};
   }
   
   .container {

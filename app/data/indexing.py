@@ -34,16 +34,20 @@ class DataIndexer:
         # Create document ID if not provided
         doc_id = str(uuid.uuid4())
         
-        # Prepare document
+        # Prepare document (strip None values since Pinecone rejects null metadata)
+        clean_metadata = {
+            k: v for k, v in metadata.items()
+            if v is not None and not (isinstance(v, float) and pd.isna(v))
+        }
         document = {
             "id": doc_id,
             "text": text,
             "metadata": {
+                **clean_metadata,
                 "text": text,  # Include text in metadata for retrieval
                 "source": source,
                 "type": doc_type,
-                "date": date,
-                **metadata
+                "date": str(date) if date else "",
             }
         }
         
@@ -75,7 +79,10 @@ class DataIndexer:
         
         doc_ids = []
         for _, row in df.iterrows():
-            text = row[text_column]
+            raw_text = row[text_column]
+            if pd.isna(raw_text) or not str(raw_text).strip():
+                continue
+            text = str(raw_text).strip()
             source = row[source_column] if source_column and source_column in row else os.path.basename(file_path)
             date = row[date_column] if date_column and date_column in row else None
             
@@ -109,6 +116,8 @@ class DataIndexer:
             text = (page.extract_text() or "").strip()
             if not text:
                 continue
+            # Truncate to stay well under Pinecone's 40KB metadata limit
+            text = text[:30000]
             doc_id = await self.index_text_document(
                 text=text,
                 source=source_name,
@@ -116,6 +125,9 @@ class DataIndexer:
                 metadata={"page": page_num, "file_name": os.path.basename(file_path)}
             )
             doc_ids.append(doc_id)
+
+        if not doc_ids:
+            raise ValueError("No extractable text found in PDF (it may be scanned or empty).")
 
         return doc_ids
     
@@ -148,7 +160,10 @@ class DataIndexer:
             
         doc_ids = []
         for item in data:
-            text = item.get(text_field, "")
+            raw_text = item.get(text_field, "")
+            text = json.dumps(raw_text) if isinstance(raw_text, (dict, list)) else str(raw_text or "").strip()
+            if not text:
+                continue
             source = item.get(source_field, os.path.basename(file_path)) if source_field else os.path.basename(file_path)
             date = item.get(date_field) if date_field else None
             
@@ -179,6 +194,8 @@ class DataIndexer:
             text = (page.extract_text() or "").strip()
             if not text:
                 continue
+            # Truncate to stay well under Pinecone's 40KB metadata limit
+            text = text[:30000]
             doc_id = await self.index_text_document(
                 text=text,
                 source=source_name,
@@ -186,5 +203,8 @@ class DataIndexer:
                 metadata={"page": page_num, "file_name": os.path.basename(file_path)}
             )
             doc_ids.append(doc_id)
+
+        if not doc_ids:
+            raise ValueError("No extractable text found in PDF (it may be scanned or empty).")
 
         return doc_ids

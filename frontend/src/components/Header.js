@@ -51,6 +51,12 @@ const Nav = styled.nav`
   background: ${props => props.theme.colors.backgroundAlt};
   border: 1px solid ${props => props.theme.colors.border};
   box-shadow: 0 8px 28px rgba(0, 0, 0, 0.14);
+  max-width: calc(100vw - 24px);
+  overflow-x: auto;
+  scrollbar-width: none;
+  &::-webkit-scrollbar {
+    display: none;
+  }
   backdrop-filter: blur(12px);
 `;
 

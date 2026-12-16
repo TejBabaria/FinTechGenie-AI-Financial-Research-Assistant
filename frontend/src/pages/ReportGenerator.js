@@ -2,25 +2,91 @@ import React, { useState, useEffect } from 'react';
 import styled from 'styled-components';
 import { generateReport, getReports, deleteReport } from '../services/api';
 import axios from 'axios';
-import { FiFileText, FiLoader, FiAlertCircle, FiDownload, FiClock } from 'react-icons/fi';
+import { FiFileText, FiLoader, FiAlertCircle, FiDownload, FiClock, FiTrash2, FiEye } from 'react-icons/fi';
 import Card from '../components/Card';
 import Button from '../components/Button';
 import ReactMarkdown from 'react-markdown';
+import { jsPDF } from 'jspdf';
 import StockAutocomplete from '../components/StockAutocomplete';
 import { GLOBAL_AND_INDIAN_COMPANIES } from '../data/indianStocks';
 
 const PageContainer = styled.div`
-  padding: 3rem 0;
+  padding: 2rem 0 4rem;
+`;
+
+const HeaderRow = styled.div`
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  margin-bottom: 1.75rem;
+  flex-wrap: wrap;
+  gap: 1rem;
 `;
 
 const PageTitle = styled.h1`
-  text-align: center;
-  margin-bottom: 2rem;
+  margin-bottom: 0.25rem;
+  font-size: 1.85rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+`;
+
+const PageSubtitle = styled.p`
+  margin: 0;
+  color: ${props => props.theme.colors.textLight};
+  font-size: 0.95rem;
+`;
+
+const WorkspaceGrid = styled.div`
+  display: grid;
+  grid-template-columns: 1.55fr 1fr;
+  gap: 1.5rem;
+  align-items: start;
+
+  @media (max-width: 960px) {
+    grid-template-columns: 1fr;
+  }
 `;
 
 const FormCard = styled(Card)`
-  max-width: 800px;
-  margin: 0 auto 2rem;
+  padding: 1.75rem;
+  border-radius: 16px;
+  border: 1px solid ${props => props.theme.colors.border};
+`;
+
+const HistoryCard = styled(Card)`
+  padding: 1.5rem;
+  border-radius: 16px;
+  border: 1px solid ${props => props.theme.colors.border};
+`;
+
+const FormRow = styled.div`
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1rem;
+
+  @media (max-width: 640px) {
+    grid-template-columns: 1fr;
+  }
+`;
+
+const SectionChip = styled.button`
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.45rem 0.85rem;
+  border-radius: 9999px;
+  font-size: 0.85rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  border: 1px solid ${props => (props.active ? props.theme.colors.primary : props.theme.colors.border)};
+  background: ${props => (props.active ? `${props.theme.colors.primary}20` : 'transparent')};
+  color: ${props => (props.active ? props.theme.colors.primary : props.theme.colors.textLight)};
+
+  &:hover {
+    border-color: ${props => props.theme.colors.primary};
+    color: ${props => props.theme.colors.primary};
+  }
 `;
 
 const FormGroup = styled.div`
@@ -188,7 +254,7 @@ const ReportContent = styled.div`
   }
   
   pre {
-    background-color: #f6f8fa;
+    background-color: ${props => props.theme.colors.backgroundAlt};
     padding: 1rem;
     border-radius: ${props => props.theme.borderRadius.medium};
     overflow-x: auto;
@@ -275,7 +341,43 @@ const ReportGenerator = () => {
   }, []);
 
   const handleDownloadPdf = () => {
-    window.print();
+    if (!report) return;
+    const doc = new jsPDF({ unit: 'pt', format: 'a4' });
+    const margin = 48;
+    const pageWidth = doc.internal.pageSize.getWidth() - margin * 2;
+    const pageHeight = doc.internal.pageSize.getHeight();
+    let y = 56;
+
+    const addWrappedText = (text, fontSize, isBold = false, gap = 16) => {
+      doc.setFont('helvetica', isBold ? 'bold' : 'normal');
+      doc.setFontSize(fontSize);
+      const lines = doc.splitTextToSize(String(text || ''), pageWidth);
+      for (const line of lines) {
+        if (y > pageHeight - margin) {
+          doc.addPage();
+          y = margin;
+        }
+        doc.text(line, margin, y);
+        y += fontSize * 1.4;
+      }
+      y += gap;
+    };
+
+    const title = report.query || activeQuery || 'Financial Research Report';
+    addWrappedText(title, 18, true, 8);
+    addWrappedText(`Report Type: ${(report.report_type || reportType).toUpperCase()}`, 10, false, 20);
+
+    if (typeof report.content === 'object' && report.content !== null) {
+      for (const [section, body] of Object.entries(report.content)) {
+        addWrappedText(section, 13, true, 6);
+        addWrappedText(body.replace(/₹/g, 'Rs. ').replace(/[#*_`]/g, ''), 10.5, false, 14);
+      }
+    } else {
+      addWrappedText(String(report.content || '').replace(/₹/g, 'Rs. ').replace(/[#*_`]/g, ''), 10.5, false, 14);
+    }
+
+    const safeName = title.replace(/[^a-z0-9]+/gi, '_').replace(/^_|_$/g, '');
+    doc.save(`${safeName || 'VittSaar_Report'}.pdf`);
   };
   
   const handleSubmit = async (e) => {
@@ -289,13 +391,13 @@ const ReportGenerator = () => {
     setReport(null);
     
     try {
-      // Combine checked default sections and any custom sections
+      // Combine checked default sections and any custom sections (deduplicated)
       let sections = null;
       if (structured) {
         const extra = showCustomInput && customSections.trim()
           ? customSections.split(',').map(s => s.trim()).filter(Boolean)
           : [];
-        sections = [...selectedSections, ...extra];
+        sections = Array.from(new Set([...selectedSections, ...extra]));
       }
       
       // Make API request with better error handling
@@ -351,183 +453,213 @@ const ReportGenerator = () => {
   return (
     <PageContainer>
       <div className="container">
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '2rem', flexWrap: 'wrap', gap: '1rem' }}>
-          <PageTitle style={{ marginBottom: 0 }}>Generate Financial Report</PageTitle>
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() => {
-              if (!showHistory) loadHistory();
-              setShowHistory(!showHistory);
-            }}
-          >
-            <FiClock style={{ marginRight: '0.5rem' }} />
-            {showHistory ? 'Hide Report History' : `Report History (${history.length})`}
-          </Button>
-        </div>
+        <HeaderRow>
+          <div>
+            <PageTitle>Generate Financial Report</PageTitle>
+            <PageSubtitle>AI-powered equity &amp; market research grounded in your indexed documents</PageSubtitle>
+          </div>
+        </HeaderRow>
 
-        {showHistory && (
-          <FormCard style={{ marginBottom: '2rem' }}>
-            <h3 style={{ marginBottom: '1rem' }}>Recently Generated Reports</h3>
-            {historyLoading ? (
-              <p>Loading history...</p>
-            ) : history.length === 0 ? (
-              <p style={{ opacity: 0.7 }}>No reports generated yet. Generate your first report below.</p>
-            ) : (
-              <SourcesList>
-                {history.map((item) => (
-                  <SourceItem key={item.id} style={{ cursor: 'pointer' }} onClick={() => {
-                    setReport(item);
-                    setActiveQuery(item.query);
-                    setReportType(item.report_type || 'general');
-                    setShowHistory(false);
-                  }}>
-                    <div>
-                      <strong>{item.query}</strong>
-                      <div style={{ fontSize: '0.85rem', opacity: 0.7 }}>
-                        {(item.report_type || 'general').replace('_', ' ').toUpperCase()} • {new Date(item.created_at).toLocaleString()}
-                      </div>
-                    </div>
-                    <div style={{ display: 'flex', gap: '0.5rem' }}>
-                      <Button type="button" variant="outline" size="small">
-                        View Report
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="small"
-                        onClick={async (e) => {
-                          e.stopPropagation();
-                          try {
-                            await deleteReport(item.id);
-                            setHistory(prev => prev.filter(r => r.id !== item.id));
-                            if (report?.id === item.id) setReport(null);
-                          } catch (err) {
-                            console.error('Failed to delete report:', err);
-                          }
-                        }}
-                      >
-                        Delete
-                      </Button>
-                    </div>
-                  </SourceItem>
-                ))}
-              </SourcesList>
-            )}
-          </FormCard>
-        )}
-        
-        {!report && (
-          <FormCard>
-            {error && (
-              <ErrorMessage>
-                <FiAlertCircle />
-                {error}
-              </ErrorMessage>
-            )}
-            
-            <form onSubmit={handleSubmit}>
-              <FormGroup>
-                <Label htmlFor="companyName">Company Name *</Label>
-                <StockAutocomplete
-                  id="companyName"
-                  value={companyName}
-                  onChange={setCompanyName}
-                  options={GLOBAL_AND_INDIAN_COMPANIES}
-                  placeholder="Start typing a company (e.g., Tata Motors, Apple, Bajaj Finance)"
-                  required
-                  strict={false}
-                />
-              </FormGroup>
+        {!report && !loading && (
+          <WorkspaceGrid>
+            <FormCard>
+              {error && (
+                <ErrorMessage>
+                  <FiAlertCircle />
+                  {error}
+                </ErrorMessage>
+              )}
 
-              <FormGroup>
-                <Label htmlFor="focusArea">Focus Area / Sector (Optional)</Label>
-                <Input
-                  id="focusArea"
-                  value={focusArea}
-                  onChange={(e) => setFocusArea(e.target.value)}
-                  placeholder="E.g., EV transition, Q3 margins, digital lending strategy"
-                />
-              </FormGroup>
-              
-              <FormGroup>
-                <Label htmlFor="reportType">Report Type</Label>
-                <Select
-                  id="reportType"
-                  value={reportType}
-                  onChange={(e) => setReportType(e.target.value)}
-                >
-                  <option value="general">General Financial Analysis</option>
-                  <option value="equity">Equity Research</option>
-                  <option value="venture_capital">Venture Capital</option>
-                  <option value="investment_banking">Investment Banking</option>
-                  <option value="market_analysis">Market Analysis</option>
-                </Select>
-              </FormGroup>
-              
-              <CheckboxContainer>
-                <Checkbox
-                  type="checkbox"
-                  id="structured"
-                  checked={structured}
-                  onChange={(e) => setStructured(e.target.checked)}
-                />
-                <Label htmlFor="structured" style={{ display: 'inline', marginBottom: 0 }}>
-                  Generate structured report with sections
-                </Label>
-              </CheckboxContainer>
-              
-              {structured && (
+              <form onSubmit={handleSubmit}>
+                <FormRow>
+                  <FormGroup>
+                    <Label htmlFor="companyName">Company Name *</Label>
+                    <StockAutocomplete
+                      id="companyName"
+                      value={companyName}
+                      onChange={setCompanyName}
+                      options={GLOBAL_AND_INDIAN_COMPANIES}
+                      placeholder="e.g., Tata Motors, Apple"
+                      required
+                      strict={false}
+                    />
+                  </FormGroup>
+
+                  <FormGroup>
+                    <Label htmlFor="focusArea">Focus Area / Sector (Optional)</Label>
+                    <Input
+                      id="focusArea"
+                      value={focusArea}
+                      onChange={(e) => setFocusArea(e.target.value)}
+                      placeholder="e.g., EV transition, Q3 margins"
+                    />
+                  </FormGroup>
+                </FormRow>
+
                 <FormGroup>
-                  <Label>Report Sections</Label>
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '0.5rem', marginBottom: '0.75rem' }}>
-                    {DEFAULT_SECTIONS.map((sec) => (
-                      <CheckboxContainer key={sec} style={{ marginBottom: 0 }}>
-                        <Checkbox
-                          type="checkbox"
-                          id={`sec-${sec}`}
-                          checked={selectedSections.includes(sec)}
-                          onChange={(e) => {
-                            if (e.target.checked) {
-                              setSelectedSections([...selectedSections, sec]);
-                            } else {
-                              setSelectedSections(selectedSections.filter(s => s !== sec));
+                  <Label htmlFor="reportType">Report Type</Label>
+                  <Select
+                    id="reportType"
+                    value={reportType}
+                    onChange={(e) => setReportType(e.target.value)}
+                  >
+                    <option value="general">General Financial Analysis</option>
+                    <option value="equity">Equity Research</option>
+                    <option value="venture_capital">Venture Capital</option>
+                    <option value="investment_banking">Investment Banking</option>
+                    <option value="market_analysis">Market Analysis</option>
+                  </Select>
+                </FormGroup>
+
+                <CheckboxContainer>
+                  <Checkbox
+                    type="checkbox"
+                    id="structured"
+                    checked={structured}
+                    onChange={(e) => setStructured(e.target.checked)}
+                  />
+                  <Label htmlFor="structured" style={{ display: 'inline', marginBottom: 0 }}>
+                    Generate structured report with sections
+                  </Label>
+                </CheckboxContainer>
+
+                {structured && (
+                  <FormGroup>
+                    <Label>Report Sections</Label>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem', marginBottom: '0.75rem' }}>
+                      {DEFAULT_SECTIONS.map((sec) => {
+                        const active = selectedSections.includes(sec);
+                        return (
+                          <SectionChip
+                            key={sec}
+                            type="button"
+                            active={active}
+                            onClick={() => {
+                              if (active) {
+                                setSelectedSections(selectedSections.filter(s => s !== sec));
+                              } else {
+                                setSelectedSections([...selectedSections, sec]);
+                              }
+                            }}
+                          >
+                            {active ? '✓' : '+'} {sec}
+                          </SectionChip>
+                        );
+                      })}
+                    </div>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="small"
+                      onClick={() => setShowCustomInput(!showCustomInput)}
+                    >
+                      {showCustomInput ? '− Hide Custom Section' : '+ Custom Section'}
+                    </Button>
+                    {showCustomInput && (
+                      <Input
+                        id="customSections"
+                        style={{ marginTop: '0.75rem' }}
+                        value={customSections}
+                        onChange={(e) => setCustomSections(e.target.value)}
+                        placeholder="E.g., Recent News, Competitor Landscape (comma-separated)"
+                      />
+                    )}
+                  </FormGroup>
+                )}
+
+                <ButtonContainer>
+                  <Button type="submit" disabled={loading}>
+                    Generate Report
+                  </Button>
+                </ButtonContainer>
+              </form>
+            </FormCard>
+
+            <HistoryCard>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
+                <h3 style={{ margin: 0, fontSize: '1.05rem' }}>Recent Reports</h3>
+                <span style={{ fontSize: '0.8rem', opacity: 0.7 }}>{history.length} saved</span>
+              </div>
+              {historyLoading ? (
+                <p style={{ opacity: 0.7, fontSize: '0.9rem' }}>Loading history...</p>
+              ) : history.length === 0 ? (
+                <p style={{ opacity: 0.7, fontSize: '0.9rem' }}>No reports generated yet. Your saved reports will appear here.</p>
+              ) : (
+                <SourcesList>
+                  {history.map((item) => (
+                    <SourceItem
+                      key={item.id}
+                      style={{ cursor: 'pointer', gap: '0.5rem' }}
+                      onClick={() => {
+                        setReport(item);
+                        setActiveQuery(item.query);
+                        setReportType(item.report_type || 'general');
+                      }}
+                    >
+                      <div style={{ minWidth: 0 }}>
+                        <strong style={{ display: 'block', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                          {item.query}
+                        </strong>
+                        <div style={{ fontSize: '0.78rem', opacity: 0.7 }}>
+                          {(item.report_type || 'general').replace('_', ' ').toUpperCase()} • {new Date(item.created_at).toLocaleDateString()}
+                        </div>
+                      </div>
+                      <div style={{ display: 'flex', gap: '0.4rem', flexShrink: 0, alignItems: 'center' }}>
+                        <button
+                          type="button"
+                          title="View Report"
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '0.3rem',
+                            padding: '0.35rem 0.65rem',
+                            borderRadius: '8px',
+                            border: '1px solid rgba(59, 130, 246, 0.35)',
+                            background: 'rgba(59, 130, 246, 0.12)',
+                            color: '#60A5FA',
+                            fontSize: '0.8rem',
+                            fontWeight: 500,
+                            cursor: 'pointer'
+                          }}
+                        >
+                          <FiEye size={13} /> View
+                        </button>
+                        <button
+                          type="button"
+                          title="Delete Report"
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            width: '30px',
+                            height: '30px',
+                            borderRadius: '8px',
+                            border: '1px solid rgba(248, 113, 113, 0.25)',
+                            background: 'rgba(248, 113, 113, 0.08)',
+                            color: '#F87171',
+                            cursor: 'pointer'
+                          }}
+                          onClick={async (e) => {
+                            e.stopPropagation();
+                            try {
+                              await deleteReport(item.id);
+                              setHistory(prev => prev.filter(r => r.id !== item.id));
+                              if (report?.id === item.id) setReport(null);
+                            } catch (err) {
+                              console.error('Failed to delete report:', err);
+                              setError('Failed to delete report. Please try again.');
                             }
                           }}
-                        />
-                        <Label htmlFor={`sec-${sec}`} style={{ display: 'inline', marginBottom: 0, fontWeight: 400 }}>
-                          {sec}
-                        </Label>
-                      </CheckboxContainer>
-                    ))}
-                  </div>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="small"
-                    onClick={() => setShowCustomInput(!showCustomInput)}
-                  >
-                    {showCustomInput ? '− Hide Custom Section' : '+ Custom Section'}
-                  </Button>
-                  {showCustomInput && (
-                    <Input
-                      id="customSections"
-                      style={{ marginTop: '0.75rem' }}
-                      value={customSections}
-                      onChange={(e) => setCustomSections(e.target.value)}
-                      placeholder="E.g., Recent News, Competitor Landscape (comma-separated)"
-                    />
-                  )}
-                </FormGroup>
+                        >
+                          <FiTrash2 size={14} />
+                        </button>
+                      </div>
+                    </SourceItem>
+                  ))}
+                </SourcesList>
               )}
-              
-              <ButtonContainer>
-                <Button type="submit" disabled={loading}>
-                  Generate Report
-                </Button>
-              </ButtonContainer>
-            </form>
-          </FormCard>
+            </HistoryCard>
+          </WorkspaceGrid>
         )}
         
         {loading && (

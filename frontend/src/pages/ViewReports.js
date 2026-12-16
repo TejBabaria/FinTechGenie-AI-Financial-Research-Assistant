@@ -232,7 +232,7 @@ const ReportContent = styled.div`
   }
   
   pre {
-    background-color: #f6f8fa;
+    background-color: ${props => props.theme.colors.backgroundAlt};
     padding: 1rem;
     border-radius: ${props => props.theme.borderRadius.medium};
     overflow-x: auto;
@@ -256,16 +256,43 @@ const ViewReports = () => {
     // Fetch news on component mount
     fetchNewsData();
   }, []);
+
+  useEffect(() => {
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape' && selectedNews) {
+        setSelectedNews(null);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [selectedNews]);
   
   const fetchNewsData = async (stockId = null) => {
     setLoading(true);
     setError('');
     
     try {
+      const normalizeAndMerge = (items) => {
+        const seen = new Set();
+        return items
+          .filter((item) => {
+            const key = (item?.metadata?.title || '').trim().toLowerCase();
+            if (!key || seen.has(key)) return false;
+            seen.add(key);
+            return true;
+          })
+          .sort((a, b) => {
+            const da = new Date(a?.metadata?.published_at || a?.metadata?.date || 0).getTime() || 0;
+            const db = new Date(b?.metadata?.published_at || b?.metadata?.date || 0).getTime() || 0;
+            return db - da;
+          });
+      };
+
       let articles = [];
       if (stockId) {
+        const newsQuery = stockId.toUpperCase() === 'JIOFIN' ? 'Jio Financial Services' : stockId;
         const [newsRes, sentimentRes] = await Promise.allSettled([
-          api.get('/fetch-news', { params: { query: stockId } }),
+          api.get('/fetch-news', { params: { query: newsQuery } }),
           api.get('/fetch-sentiment-news', { params: { symbols: stockId } }),
         ]);
         if (newsRes.status === 'fulfilled' && newsRes.value.data?.data) {
@@ -274,7 +301,7 @@ const ViewReports = () => {
         if (sentimentRes.status === 'fulfilled' && sentimentRes.value.data?.data) {
           articles = [...articles, ...sentimentRes.value.data.data];
         }
-        setNews(articles);
+        setNews(normalizeAndMerge(articles));
       } else {
         const [indianRes, newsRes, sentimentRes] = await Promise.allSettled([
           fetchIndianStockNews({ limit: 10 }),
@@ -290,7 +317,7 @@ const ViewReports = () => {
         if (sentimentRes.status === 'fulfilled' && sentimentRes.value.data?.data) {
           articles = [...articles, ...sentimentRes.value.data.data];
         }
-        setNews(articles);
+        setNews(normalizeAndMerge(articles));
       }
     } catch (err) {
       console.error('Error fetching news:', err);
@@ -391,7 +418,7 @@ const ViewReports = () => {
             {news.map((item) => (
               <ReportCard key={item.id} onClick={() => setSelectedNews(item)}>
                 <ReportHeader>
-                  <ReportTitle>{item.metadata.title}</ReportTitle>
+                  <ReportTitle>{(item.metadata.title || '').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;/g, "'")}</ReportTitle>
                   <ReportMeta>
                     <span>
                       <FiCalendar />

@@ -21,7 +21,8 @@ const ReportsGrid = styled.div`
 `;
 
 const ReportCard = styled.div`
-  background: white;
+  background: ${props => props.theme.colors.cardBg};
+  border: 1px solid ${props => props.theme.colors.border};
   border-radius: 12px;
   padding: 1.5rem;
   box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);

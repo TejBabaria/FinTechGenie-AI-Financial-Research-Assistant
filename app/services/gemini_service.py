@@ -22,19 +22,26 @@ class GeminiService:
             Generated response from Gemini API
         """
         # Combine context into a single string
-        context_text = "\n\n".join([f"Document {i+1}: {doc}" for i, doc in enumerate(context)])
-        
+        if context:
+            context_block = "\n\n".join([f"Document {i+1}: {doc}" for i, doc in enumerate(context)])
+            grounding_instruction = "Use the provided Context Information as your primary source, and supplement with your financial knowledge where helpful."
+        else:
+            context_block = "No uploaded documents found in the knowledge base."
+            grounding_instruction = "Use your comprehensive financial analysis knowledge to generate an accurate, insightful, and well-structured report."
+
         # Create a prompt that includes the query, context, and instructions
         prompt = f"""
         User Query: {query}
         
         Context Information:
-        {context_text}
+        {context_block}
         
-        Task: Based on the user query and the provided context, generate a comprehensive financial research report.
-        The report should be well-structured, factually accurate, and provide valuable insights for {report_type} analysis.
-        Include relevant metrics, trends, and actionable recommendations where appropriate.
-        Ensure all information is grounded in the provided context.
+        Task: Generate a comprehensive financial research report for {report_type} analysis.
+        Rules:
+        - Start directly with the analysis. Do NOT include conversational preambles like "Here is the report" or "Based on the provided context".
+        - Never say "no context was provided" or ask the user for documents.
+        - Include relevant metrics, trends, and actionable recommendations grounded in the live data and context above.
+        {grounding_instruction}
         """
         
         # Generate response
@@ -63,17 +70,30 @@ class GeminiService:
             
         report = {}
         
+        if context:
+            context_block = "\n\n".join([f"Document {i+1}: {doc}" for i, doc in enumerate(context)])
+            grounding_instruction = "Use the provided Context Information as your primary source, and supplement with your financial knowledge where helpful."
+        else:
+            context_block = "No uploaded documents found in the knowledge base."
+            grounding_instruction = "Use your comprehensive financial analysis knowledge to generate an accurate, insightful section."
+
         # Generate content for each section
         for section in sections:
             section_prompt = f"""
             User Query: {query}
             
             Context Information:
-            {"\n\n".join([f"Document {i+1}: {doc}" for i, doc in enumerate(context)])}
+            {context_block}
             
-            Task: Generate the "{section}" section of a financial research report for {report_type} analysis.
-            Focus specifically on information relevant to this section.
-            Ensure all information is factually accurate and grounded in the provided context.
+            Task: Generate ONLY the "{section}" section of an institutional-grade financial research report for {report_type} analysis.
+            Rules:
+            - Start directly with the content. Do NOT include conversational preambles like "Here is the {section} section".
+            - Never say "no context was provided" or ask the user for documents.
+            - Always state an explicit "As of" date for prices and recent developments.
+            - Distinguish between regulatory approval and deal completion, and note shareholder dilution/governance impacts where relevant.
+            - If financials/peers are available, include concrete numbers, peer comparisons, and valuation context.
+            - Do NOT issue an unsupported BUY/SELL rating; tie any recommendation strictly to valuation multiples and earnings visibility (or state NEUTRAL/HOLD pending valuation).
+            {grounding_instruction}
             """
             
             response = self.model.generate_content(section_prompt)

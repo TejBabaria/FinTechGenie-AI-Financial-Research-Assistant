@@ -1,190 +1,204 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { GoogleGenerativeAI } from '@google/generative-ai';
 import styled from 'styled-components';
+import ReactMarkdown from 'react-markdown';
+import { FiSend, FiCpu, FiTrash2 } from 'react-icons/fi';
+import api from '../services/api';
 
 const ChatContainer = styled.div`
-  max-width: 1000px;
-  margin: 2rem auto;
-  padding: 2rem;
-  background: ${props => props.theme.colors.backgroundAlt};
-  border-radius: 20px;
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.1);
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  color: ${props => props.theme.colors.text};
+`;
+
+const ChatHeader = styled.div`
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.5rem 0.25rem 0.75rem;
+  border-bottom: 1px solid ${props => props.theme.colors.border};
+  margin-bottom: 0.75rem;
+
+  .icon-badge {
+    width: 32px;
+    height: 32px;
+    border-radius: 10px;
+    background: ${props => props.theme.colors.primary}20;
+    color: ${props => props.theme.colors.primary};
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  h4 {
+    margin: 0;
+    font-size: 0.95rem;
+    font-weight: 600;
+  }
+
+  span {
+    font-size: 0.75rem;
+    color: ${props => props.theme.colors.textLight};
+  }
 `;
 
 const MessagesContainer = styled.div`
-  height: 600px;
+  height: 350px;
   overflow-y: auto;
-  padding: 1.5rem;
+  padding: 0.75rem;
   border: 1px solid ${props => props.theme.colors.border};
-  border-radius: 15px;
+  border-radius: 12px;
   background: ${props => props.theme.colors.background};
-  margin-bottom: 1.5rem;
-  
-  &::-webkit-scrollbar {
-    width: 8px;
+  margin-bottom: 0.75rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+`;
+
+const EmptyState = styled.div`
+  margin: auto;
+  text-align: center;
+  padding: 1rem;
+  color: ${props => props.theme.colors.textLight};
+  font-size: 0.85rem;
+
+  .chips {
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+    margin-top: 0.75rem;
   }
-  
-  &::-webkit-scrollbar-track {
-    background: ${props => props.theme.colors.backgroundAlt};
-    border-radius: 4px;
-  }
-  
-  &::-webkit-scrollbar-thumb {
-    background: ${props => props.theme.colors.primary};
-    border-radius: 4px;
+
+  button {
+    background: ${props => props.theme.colors.cardBg};
+    color: ${props => props.theme.colors.text};
+    border: 1px solid ${props => props.theme.colors.border};
+    border-radius: 8px;
+    padding: 0.45rem 0.65rem;
+    font-size: 0.8rem;
+    cursor: pointer;
+    transition: border-color 0.15s ease;
+
+    &:hover {
+      border-color: ${props => props.theme.colors.primary};
+      color: ${props => props.theme.colors.primary};
+    }
   }
 `;
 
 const MessageBubble = styled.div`
-  max-width: 85%;
-  margin: ${props => props.isUser ? '1rem 0 1rem auto' : '1rem 0'};
-  padding: 1.5rem;
-  border-radius: 15px;
-  background-color: ${props => props.isUser ? props.theme.colors.primary : props.theme.colors.backgroundAlt};
-  color: ${props => props.isUser ? '#fff' : props.theme.colors.text};
-  box-shadow: 0 4px 15px rgba(0, 0, 0, 0.08);
-  line-height: 1.7;
-  font-size: 1.05rem;
+  max-width: 86%;
+  align-self: ${props => (props.isUser ? 'flex-end' : 'flex-start')};
+  padding: 0.7rem 0.9rem;
+  border-radius: 12px;
+  background: ${props =>
+    props.isUser
+      ? props.theme.colors.primary
+      : props.theme.colors.elevated || props.theme.colors.cardBg};
+  color: ${props => (props.isUser ? '#ffffff' : props.theme.colors.text)};
+  border: ${props => (props.isUser ? 'none' : `1px solid ${props.theme.colors.border}`)};
+  line-height: 1.5;
+  font-size: 0.88rem;
   white-space: pre-wrap;
-
-  h2 {
-    font-size: 1.25rem;
-    font-weight: 600;
-    margin: 1rem 0 0.5rem;
-    color: ${props => props.isUser ? '#fff' : props.theme.colors.primary};
-  }
-
-  ul {
-    margin: 0.5rem 0;
-    padding-left: 1.5rem;
-  }
-
-  li {
-    margin: 0.5rem 0;
-  }
-
-  strong {
-    color: ${props => props.isUser ? '#fff' : props.theme.colors.primary};
-    font-weight: 600;
-  }
 
   .metric-value {
     font-family: monospace;
-    background: ${props => props.isUser ? 'rgba(255,255,255,0.1)' : props.theme.colors.background};
-    padding: 0.1rem 0.3rem;
+    background: ${props => (props.isUser ? 'rgba(255,255,255,0.15)' : `${props.theme.colors.primary}18`)};
+    padding: 0.05rem 0.3rem;
     border-radius: 4px;
-    margin: 0 0.2rem;
-  }
-
-  .disclaimer {
-    margin-top: 1rem;
-    padding-top: 1rem;
-    border-top: 1px solid ${props => props.isUser ? 'rgba(255,255,255,0.1)' : props.theme.colors.border};
-    font-size: 0.9rem;
-    font-style: italic;
-    opacity: 0.8;
   }
 `;
 
 const InputForm = styled.form`
   display: flex;
-  gap: 1rem;
+  gap: 0.5rem;
+  align-items: center;
 `;
 
 const Input = styled.input`
   flex: 1;
-  padding: 0.75rem;
+  padding: 0.65rem 0.9rem;
   border: 1px solid ${props => props.theme.colors.border};
-  border-radius: ${props => props.theme.borderRadius.medium};
-  font-size: 1rem;
-  
+  border-radius: 9999px;
+  font-size: 0.9rem;
+
   &:focus {
     outline: none;
     border-color: ${props => props.theme.colors.primary};
+    box-shadow: 0 0 0 3px rgba(0, 122, 255, 0.2);
   }
 `;
 
-const Button = styled.button`
-  padding: 0.75rem 1.5rem;
+const SendButton = styled.button`
+  width: 38px;
+  height: 38px;
+  border-radius: 9999px;
   background-color: ${props => props.theme.colors.primary};
-  color: white;
+  color: #ffffff;
   border: none;
-  border-radius: ${props => props.theme.borderRadius.medium};
+  display: flex;
+  align-items: center;
+  justify-content: center;
   cursor: pointer;
-  font-size: 1rem;
-  
+  flex-shrink: 0;
+
   &:disabled {
-    opacity: 0.7;
+    opacity: 0.6;
     cursor: not-allowed;
   }
 `;
 
+const STORAGE_KEY = 'vittsaar_chat_history';
+
 const GeminiChat = () => {
-  const [messages, setMessages] = useState([]);
+  const [messages, setMessages] = useState(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEY);
+      return saved ? JSON.parse(saved) : [];
+    } catch {
+      return [];
+    }
+  });
   const [input, setInput] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const messagesEndRef = useRef(null);
 
-  const genAI = new GoogleGenerativeAI(process.env.REACT_APP_GEMINI_API_KEY);
-
-  const scrollToBottom = () => {
-    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  };
-
   useEffect(() => {
-    scrollToBottom();
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(messages.slice(-30)));
+    } catch {
+      // ignore storage quota errors
+    }
+    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages]);
 
-  const systemPrompt = `You are an Indian expert financial analyst and stock market specialist. Your role is to:
-  1. Analyze market trends and provide data-driven insights
-  2. Extract and explain key financial metrics
-  3. Identify significant market patterns and potential opportunities
-  4. Provide context-specific analysis for different market sectors
-  5. Explain complex financial concepts in clear, understandable terms
-  6. Always include relevant numerical data and percentages when available
-  7. Structure responses with clear sections: Market Overview, Key Metrics, Sector Analysis, and Action Points
-  8. Include relevant disclaimers about financial advice
-  Please provide comprehensive, well-structured responses while maintaining professional financial analysis standards.`;
+  const sendMessage = async (textToSend) => {
+    const query = (textToSend ?? input).trim();
+    if (!query || isLoading) return;
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-    if (!input.trim() || isLoading) return;
-
-    const userMessage = { role: 'user', content: input };
-    setMessages(prev => [...prev, userMessage]);
+    const historyPayload = messages.slice(-6).map(m => ({ role: m.role, content: m.content }));
+    setMessages(prev => [...prev, { role: 'user', content: query }]);
     setInput('');
     setIsLoading(true);
 
     try {
-      const model = genAI.getGenerativeModel({ model: "gemini-3.5-flash-lite" });  // Updated model name
-      const result = await model.generateContent({
-        contents: [{ role: 'user', parts: [{ text: input }] }],
-        generationConfig: {
-          temperature: 0.9,
-          topK: 40,
-          topP: 0.8,
-          maxOutputTokens: 2048,
-        },
-        safetySettings: [
-          {
-            category: 'HARM_CATEGORY_HARASSMENT',
-            threshold: 'BLOCK_MEDIUM_AND_ABOVE',
-          },
-        ],
-      });
-
-      const response = await result.response;
-      const text = response.text();
-
-      setMessages(prev => [...prev, { role: 'assistant', content: text }]);
+      const response = await api.post('/chat', { message: query, history: historyPayload });
+      const text = response.data?.reply || 'No response received.';
+      const sources = response.data?.sources || [];
+      setMessages(prev => [...prev, { role: 'assistant', content: text, sources }]);
     } catch (error) {
       console.error('Error:', error);
-      setMessages(prev => [...prev, { 
-        role: 'assistant', 
-        content: 'Sorry, I encountered an error analyzing the market data. Please try again.' 
-      }]);
+      setMessages(prev => [
+        ...prev,
+        { role: 'assistant', content: 'Sorry, I encountered an error. Please try again.' },
+      ]);
     }
     setIsLoading(false);
+  };
+
+  const handleSubmit = (e) => {
+    e.preventDefault();
+    sendMessage();
   };
 
   const formatMessage = (content) => {
@@ -197,37 +211,82 @@ const GeminiChat = () => {
 
   return (
     <ChatContainer>
-      <MessagesContainer>
-        {messages.map((message, index) => (
-          <MessageBubble 
-            key={index} 
-            isUser={message.role === 'user'}
-            dangerouslySetInnerHTML={{
-              __html: message.role === 'user' 
-                ? message.content 
-                : formatMessage(message.content)
+      <ChatHeader>
+        <div className="icon-badge">
+          <FiCpu size={16} />
+        </div>
+        <div style={{ flex: 1 }}>
+          <h4>VittSaar AI Assistant</h4>
+          <span>RAG-powered financial Q&amp;A</span>
+        </div>
+        {messages.length > 0 && (
+          <button
+            type="button"
+            title="Clear chat"
+            onClick={() => {
+              setMessages([]);
+              localStorage.removeItem(STORAGE_KEY);
             }}
-          />
-        ))}
-        {isLoading && (
-          <MessageBubble>
-            <div className="loading">Analyzing market data...</div>
-          </MessageBubble>
+            style={{
+              background: 'transparent',
+              border: 'none',
+              color: 'inherit',
+              opacity: 0.65,
+              cursor: 'pointer',
+              padding: '4px'
+            }}
+          >
+            <FiTrash2 size={15} />
+          </button>
         )}
+      </ChatHeader>
+
+      <MessagesContainer>
+        {messages.length === 0 && (
+          <EmptyState>
+            Ask anything about your indexed reports or Indian markets.
+            <div className="chips">
+              <button type="button" onClick={() => sendMessage('Summarize key insights from my indexed reports')}>
+                Summarize key insights from my indexed reports
+              </button>
+              <button type="button" onClick={() => sendMessage('What are the major growth drivers in Indian banking?')}>
+                What are the major growth drivers in Indian banking?
+              </button>
+            </div>
+          </EmptyState>
+        )}
+
+        {messages.map((message, index) => (
+          <MessageBubble key={index} isUser={message.role === 'user'}>
+            {message.role === 'user' ? (
+              message.content
+            ) : (
+              <>
+                <ReactMarkdown>{message.content}</ReactMarkdown>
+                {message.sources && message.sources.length > 0 && (
+                  <div style={{ marginTop: '0.5rem', paddingTop: '0.4rem', borderTop: '1px solid rgba(148,163,184,0.2)', fontSize: '0.75rem', opacity: 0.8 }}>
+                    Sources: {message.sources.map(s => s.source).filter(Boolean).join(', ')}
+                  </div>
+                )}
+              </>
+            )}
+          </MessageBubble>
+        ))}
+        {isLoading && <MessageBubble>Analyzing market data...</MessageBubble>}
         <div ref={messagesEndRef} />
       </MessagesContainer>
-      
+
       <InputForm onSubmit={handleSubmit}>
         <Input
           type="text"
           value={input}
           onChange={(e) => setInput(e.target.value)}
-          placeholder="Type your message..."
+          placeholder="Ask a financial question..."
           disabled={isLoading}
         />
-        <Button type="submit" disabled={isLoading}>
-          Send
-        </Button>
+        <SendButton type="submit" disabled={isLoading} title="Send">
+          <FiSend size={15} />
+        </SendButton>
       </InputForm>
     </ChatContainer>
   );

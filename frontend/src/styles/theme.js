@@ -38,20 +38,28 @@ const theme = {
   },
 };
 
-// Light theme (FactWise-inspired warm stone + ink-blue accent)
+// Light theme (Clean Bright + #0066EB Brand Blue)
 export const lightTheme = {
   colors: {
-    primary: '#0066eb',
-    secondary: '#005ecb',
-    background: '#f4f7ff',
-    backgroundAlt: '#ffffff',
-    cardBg: '#ffffff',
-    text: '#20242c',
-    textLight: '#566070',
-    border: 'rgba(25, 33, 46, 0.12)',
-    error: '#dc2626',
-    success: '#16a34a',
-    warning: '#d97706',
+    primary: '#0066EB',
+    secondary: '#3478E5',
+    background: '#F5F7FC',
+    backgroundAlt: '#EDF2FA',
+    cardBg: '#FFFFFF',
+    elevated: '#FFFFFF',
+    inputBg: '#FFFFFF',
+    text: '#182230',
+    textLight: '#596579',
+    textMuted: '#596579',
+    border: '#DFE5EF',
+    error: '#DC2626',
+    success: '#16A34A',
+    warning: '#D97706',
+  },
+  gradients: {
+    brand: 'linear-gradient(135deg, #0066EB, #60A5FA)',
+    section: 'linear-gradient(135deg, #EAF2FF, #F0ECFF)',
+    accent: 'linear-gradient(135deg, #3B82F6, #8B5CF6)',
   },
   shadows: {
     small: '0 1px 3px rgba(0, 0, 0, 0.1)',
@@ -86,20 +94,29 @@ export const lightTheme = {
   }
 };
 
-// Dark theme (FactWise obsidian dark)
+// Dark theme (Premium Navy + Multi-Surface Hierarchy)
 export const darkTheme = {
   colors: {
-    primary: '#0066eb',
-    secondary: '#3b82f6',
-    background: '#090b10',
-    backgroundAlt: '#11141c',
-    cardBg: '#11141c',
-    text: '#f8fafc',
-    textLight: '#8a94a3',
-    border: 'rgba(255, 255, 255, 0.09)',
-    error: '#f87171',
-    success: '#34d399',
-    warning: '#fbbf24',
+    primary: '#3B82F6',
+    secondary: '#60A5FA',
+    background: '#0B0F19',
+    backgroundAlt: '#101827',
+    cardBg: '#151D2B',
+    elevated: '#1B2638',
+    inputBg: '#111A29',
+    text: '#F1F5F9',
+    textLight: '#A0AEC0',
+    textMuted: '#77849A',
+    border: '#293449',
+    error: '#F87171',
+    success: '#34D399',
+    warning: '#FBBF24',
+  },
+  gradients: {
+    brand: 'linear-gradient(135deg, #0066EB, #60A5FA)',
+    section: 'linear-gradient(180deg, #101D35, #111827, #0B0F19)',
+    card: 'linear-gradient(135deg, #172C49, #151D2B)',
+    accent: 'linear-gradient(135deg, #3B82F6, #8B5CF6)',
   },
   shadows: {
     small: '0 1px 3px rgba(0, 0, 0, 0.3)',

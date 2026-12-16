@@ -104,6 +104,15 @@ const StockAutocomplete = ({
           setIsOpen(true);
         }}
         onFocus={() => setIsOpen(true)}
+        onKeyDown={(e) => {
+          if (e.key === 'Escape') {
+            setIsOpen(false);
+          } else if (e.key === 'ArrowDown' && filtered.length > 0) {
+            e.preventDefault();
+            setIsOpen(true);
+            handleSelect(filtered[0]);
+          }
+        }}
         placeholder={placeholder}
         required={required}
         autoComplete="off"

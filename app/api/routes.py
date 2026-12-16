@@ -53,10 +53,57 @@ class IndexTextRequest(BaseModel):
     date: Optional[str] = None
     metadata: Optional[Dict[str, Any]] = None
 
+class ChatRequest(BaseModel):
+    message: str
+    history: Optional[List[Dict[str, str]]] = None
+    top_k: Optional[int] = 5
+
+@router.post("/chat", response_model=Dict[str, Any])
+async def chat_with_rag(request: ChatRequest):
+    """Conversational RAG chat using Pinecone retrieval + Gemini"""
+    try:
+        documents = await report_generator.retrieval_service.retrieve_relevant_documents(
+            request.message, top_k=request.top_k
+        )
+        context_text = "\n\n".join(
+            [f"[{doc.get('source', 'Source')}]: {doc.get('text', '')}" for doc in documents]
+        )
+        history_text = ""
+        if request.history:
+            history_text = "\n".join(
+                [f"{m.get('role', 'user').upper()}: {m.get('content', '')}" for m in request.history[-6:]]
+            )
+        prompt = f"""You are VittSaar, an expert Indian financial analyst and stock market assistant.
+Answer the user's question conversationally, clearly, and concisely.
+If the retrieved context below is relevant, ground your answer in it and mention key numbers/metrics.
+
+Conversation History:
+{history_text}
+
+Retrieved Context:
+{context_text}
+
+User Question: {request.message}"""
+
+        response = report_generator.gemini_service.model.generate_content(prompt)
+        return {
+            "reply": response.text,
+            "sources": [
+                {"source": doc.get("source", ""), "score": doc.get("score", 0)}
+                for doc in documents
+            ],
+        }
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Chat error: {str(e)}")
+
 # Report generation endpoint
 @router.post("/generate-report", response_model=Dict[str, Any])
 async def generate_report(request: ReportRequest):
     """Generate a comprehensive research report based on a query"""
+    if not request.query or not request.query.strip():
+        raise HTTPException(status_code=422, detail="Research query cannot be empty.")
+    if request.structured and request.sections is not None and len(request.sections) == 0:
+        raise HTTPException(status_code=422, detail="Please select at least one report section.")
     try:
         report = await report_generator.generate_report(
             query=request.query,

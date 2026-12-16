@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import styled from 'styled-components';
-import axios from 'axios';
+import api from '../services/api';
 import { FiUpload, FiCheck, FiAlertCircle, FiLoader, FiFileText, FiDatabase, FiFile } from 'react-icons/fi';
 import Card from '../components/Card';
 import Button from '../components/Button';
@@ -191,13 +191,13 @@ const DataIndexer = () => {
     try {
       let response;
       
-      if (indexType === 'text') {
-        response = await axios.post('/api/v1/index-text', {
-          text: textContent,
-          source,
-          doc_type: docType
-        });
-      } else if (indexType === 'csv' && file) {
+      if (!file) {
+        setError('Please select a file to upload.');
+        setLoading(false);
+        return;
+      }
+
+      if (indexType === 'csv' && file) {
         const formData = new FormData();
         formData.append('file', file);
         formData.append('text_column', textColumn);
@@ -205,7 +205,7 @@ const DataIndexer = () => {
         formData.append('date_column', dateColumn);
         formData.append('doc_type', docType);
         
-        response = await axios.post('/api/v1/index-csv', formData, {
+        response = await api.post('/index-csv', formData, {
           headers: {
             'Content-Type': 'multipart/form-data'
           }
@@ -218,7 +218,7 @@ const DataIndexer = () => {
         formData.append('date_field', dateField);
         formData.append('doc_type', docType);
         
-        response = await axios.post('/api/v1/index-json', formData, {
+        response = await api.post('/index-json', formData, {
           headers: {
             'Content-Type': 'multipart/form-data'
           }
@@ -229,7 +229,7 @@ const DataIndexer = () => {
         formData.append('source', source);
         formData.append('doc_type', docType);
 
-        response = await axios.post('/api/v1/index-pdf', formData, {
+        response = await api.post('/index-pdf', formData, {
           headers: {
             'Content-Type': 'multipart/form-data'
           }
@@ -480,12 +480,15 @@ const DataIndexer = () => {
   return (
     <PageContainer>
       <div className="container">
-        <PageTitle>Index Financial Data</PageTitle>
+        <PageTitle style={{ marginBottom: '0.5rem' }}>Upload Supporting Documents</PageTitle>
+        <p style={{ textAlign: 'center', opacity: 0.75, marginBottom: '2rem' }}>
+          Upload company reports, filings, or financial data to ground future AI reports.
+        </p>
         
         <IndexingOptions>
           <OptionCard 
             selected={indexType === 'pdf'} 
-            onClick={() => setIndexType('pdf')}
+            onClick={() => { setIndexType('pdf'); setFile(null); setError(''); setSuccess(''); }}
           >
             <OptionIcon>
               <FiUpload />
@@ -496,7 +499,7 @@ const DataIndexer = () => {
 
           <OptionCard 
             selected={indexType === 'csv'} 
-            onClick={() => setIndexType('csv')}
+            onClick={() => { setIndexType('csv'); setFile(null); setError(''); setSuccess(''); }}
           >
             <OptionIcon>
               <FiDatabase />
@@ -507,7 +510,7 @@ const DataIndexer = () => {
           
           <OptionCard 
             selected={indexType === 'json'} 
-            onClick={() => setIndexType('json')}
+            onClick={() => { setIndexType('json'); setFile(null); setError(''); setSuccess(''); }}
           >
             <OptionIcon>
               <FiFile />
