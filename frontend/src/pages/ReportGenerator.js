@@ -6,6 +6,8 @@ import { FiFileText, FiLoader, FiAlertCircle, FiDownload, FiClock } from 'react-
 import Card from '../components/Card';
 import Button from '../components/Button';
 import ReactMarkdown from 'react-markdown';
+import StockAutocomplete from '../components/StockAutocomplete';
+import { GLOBAL_AND_INDIAN_COMPANIES } from '../data/indianStocks';
 
 const PageContainer = styled.div`
   padding: 3rem 0;
@@ -427,12 +429,14 @@ const ReportGenerator = () => {
             <form onSubmit={handleSubmit}>
               <FormGroup>
                 <Label htmlFor="companyName">Company Name *</Label>
-                <Input
+                <StockAutocomplete
                   id="companyName"
                   value={companyName}
-                  onChange={(e) => setCompanyName(e.target.value)}
-                  placeholder="E.g., Tata Motors, Bajaj Finance, Reliance Industries"
+                  onChange={setCompanyName}
+                  options={GLOBAL_AND_INDIAN_COMPANIES}
+                  placeholder="Start typing a company (e.g., Tata Motors, Apple, Bajaj Finance)"
                   required
+                  strict={false}
                 />
               </FormGroup>
 

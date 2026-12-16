@@ -4,6 +4,8 @@ import { fetchNews } from '../services/api';
 import { FiLoader, FiAlertCircle, FiRefreshCw } from 'react-icons/fi';
 import Card from '../components/Card';
 import Button from '../components/Button';
+import StockAutocomplete from '../components/StockAutocomplete';
+import { INDIAN_STOCKS } from '../data/indianStocks';
 import { Bar } from 'react-chartjs-2';
 import {
   Chart as ChartJS,
@@ -122,7 +124,11 @@ const StockComparison = () => {
     e.preventDefault();
     
     if (!stock1 || !stock2) {
-      setError('Please enter both stock symbols');
+      setError('Please select both stocks from the list');
+      return;
+    }
+    if (!INDIAN_STOCKS.includes(stock1) || !INDIAN_STOCKS.includes(stock2)) {
+      setError('Please select valid stocks from the dropdown list');
       return;
     }
     
@@ -293,22 +299,24 @@ const StockComparison = () => {
       
       <FormContainer onSubmit={handleCompare}>
         <FormGroup>
-          <Label>First Stock Symbol</Label>
-          <Input
-            type="text"
+          <Label>First Stock</Label>
+          <StockAutocomplete
             value={stock1}
-            onChange={(e) => setStock1(e.target.value.toUpperCase())}
-            placeholder="e.g., TATAMOTORS"
+            onChange={setStock1}
+            options={INDIAN_STOCKS}
+            placeholder="Start typing (e.g., Tata Motors)"
+            strict={true}
           />
         </FormGroup>
         
         <FormGroup>
-          <Label>Second Stock Symbol</Label>
-          <Input
-            type="text"
+          <Label>Second Stock</Label>
+          <StockAutocomplete
             value={stock2}
-            onChange={(e) => setStock2(e.target.value.toUpperCase())}
-            placeholder="e.g., RELIANCE"
+            onChange={setStock2}
+            options={INDIAN_STOCKS}
+            placeholder="Start typing (e.g., Reliance)"
+            strict={true}
           />
         </FormGroup>
         
