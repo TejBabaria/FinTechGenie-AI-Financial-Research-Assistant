@@ -58,7 +58,7 @@ class RetrievalService:
     def get_embedding(self, text: str) -> List[float]:
         """Generate embedding for a text string using Gemini API"""
         result = genai.embed_content(
-            model="models/text-embedding-004",
+            model="models/gemini-embedding-001",
             content=text
         )
         return result["embedding"]
