@@ -1,5 +1,7 @@
-// Curated list of major Indian (NSE/BSE) stocks for strict autocomplete
-export const INDIAN_STOCKS = [
+import nseStocks from './nse_stocks.json';
+
+// Official NSE-listed equities (2,650+ companies)
+export const INDIAN_STOCKS = nseStocks;
   "3M India", "ABB India", "ACC", "Adani Enterprises", "Adani Green Energy",
   "Adani Ports", "Adani Power", "Adani Total Gas", "Adani Wilmar", "Aditya Birla Capital",
   "Aditya Birla Fashion", "Alkem Laboratories", "Ambuja Cements", "Angel One", "APL Apollo Tubes",
