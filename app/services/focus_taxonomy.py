@@ -31,10 +31,12 @@ APPROVED_SECTIONS: List[Dict[str, str]] = [
     {"id": "executive_summary", "label": "Executive Summary"},
     {"id": "business_overview", "label": "Business Overview"},
     {"id": "financial_performance", "label": "Financial Performance"},
+    {"id": "valuation", "label": "Valuation"},
     {"id": "recent_developments", "label": "Recent Developments"},
     {"id": "competitive_position", "label": "Competitive Position"},
     {"id": "risks", "label": "Risks"},
     {"id": "outlook", "label": "Outlook"},
+    {"id": "sources", "label": "Sources"},
 ]
 
 APPROVED_SECTION_MAP: Dict[str, str] = {s["id"]: s["label"] for s in APPROVED_SECTIONS}
