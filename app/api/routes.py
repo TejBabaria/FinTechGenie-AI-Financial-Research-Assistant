@@ -359,7 +359,7 @@ async def _generate_and_persist_summary(report_id: int, force_retry: bool = Fals
             except Exception:
                 existing_summary = None
 
-        if r["summary_status"] == "ready" and existing_summary and not force_retry:
+        if r["summary_status"] == "ready" and existing_summary:
             return {
                 "id": report_id,
                 "summary": existing_summary,
