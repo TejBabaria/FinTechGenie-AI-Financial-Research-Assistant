@@ -13,6 +13,7 @@ from app.services.focus_taxonomy import (
 )
 from app.data.indexing import DataIndexer, APPROVED_DOC_TYPES, validate_doc_type
 from app.data.data_fetcher import FinancialDataFetcher
+from app.data.facts_snapshot import format_snapshot_for_prompt
 from datetime import datetime
 import asyncio
 import os
@@ -53,6 +54,7 @@ def _init_reports_db():
             "summary_status": "ALTER TABLE generated_reports ADD COLUMN summary_status TEXT NOT NULL DEFAULT 'pending'",
             "summary_error": "ALTER TABLE generated_reports ADD COLUMN summary_error TEXT",
             "summary_updated_at": "ALTER TABLE generated_reports ADD COLUMN summary_updated_at TEXT",
+            "facts_snapshot": "ALTER TABLE generated_reports ADD COLUMN facts_snapshot TEXT",
         }
         for col, stmt in migrations.items():
             if col not in existing_cols:
@@ -135,7 +137,7 @@ def _load_saved_report(report_id: int) -> Dict[str, Any]:
     with sqlite3.connect(DB_PATH) as conn:
         conn.row_factory = sqlite3.Row
         r = conn.execute(
-            "SELECT id, query, report_type, structured, content, sources, created_at, summary, summary_status, summary_error FROM generated_reports WHERE id = ?",
+            "SELECT id, query, report_type, structured, content, sources, created_at, summary, summary_status, summary_error, facts_snapshot FROM generated_reports WHERE id = ?",
             (report_id,),
         ).fetchone()
     if not r:
@@ -226,10 +228,12 @@ async def chat_with_rag(request: ChatRequest):
             else:
                 sources_block = ""
 
+            snapshot_block = format_snapshot_for_prompt(canonical_report.get("facts_snapshot"))
+            snapshot_section = f"\n\n{snapshot_block}" if snapshot_block else ""
             context_parts.insert(
                 0,
                 f"[ACTIVE GENERATED REPORT: {ar_query} | Type: {ar_type} | As of: {ar_date or 'unspecified'}]\n"
-                f"{ar_text[:12000]}{sources_block}",
+                f"{ar_text[:12000]}{snapshot_section}{sources_block}",
             )
 
         context_text = "\n\n".join(context_parts)
@@ -422,6 +426,13 @@ def _row_to_report_dict(r: sqlite3.Row) -> Dict[str, Any]:
         raw_status = "failed"
         raw_error = "Stored summary is empty. Please retry."
 
+    parsed_snapshot = None
+    if "facts_snapshot" in r.keys() and r["facts_snapshot"]:
+        try:
+            parsed_snapshot = json.loads(r["facts_snapshot"])
+        except Exception:
+            parsed_snapshot = None
+
     return {
         "id": r["id"],
         "query": r["query"],
@@ -433,6 +444,7 @@ def _row_to_report_dict(r: sqlite3.Row) -> Dict[str, Any]:
         "summary": parsed_summary,
         "summary_status": raw_status,
         "summary_error": raw_error,
+        "facts_snapshot": parsed_snapshot,
     }
 
 async def _generate_and_persist_summary(report_id: int, force_retry: bool = False) -> Dict[str, Any]:
@@ -570,7 +582,7 @@ async def generate_report(request: ReportRequest):
         created_at = datetime.utcnow().isoformat()
         with sqlite3.connect(DB_PATH) as conn:
             cursor = conn.execute(
-                "INSERT INTO generated_reports (query, report_type, structured, content, sources, created_at, summary_status, summary_updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                "INSERT INTO generated_reports (query, report_type, structured, content, sources, created_at, summary_status, summary_updated_at, facts_snapshot) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     report.get("query", effective_query),
                     report.get("report_type", request.report_type),
@@ -580,6 +592,7 @@ async def generate_report(request: ReportRequest):
                     created_at,
                     "pending",
                     created_at,
+                    json.dumps(report.get("facts_snapshot")) if report.get("facts_snapshot") is not None else None,
                 )
             )
             report_id = cursor.lastrowid

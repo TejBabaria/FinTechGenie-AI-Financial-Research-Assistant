@@ -1,6 +1,7 @@
 from app.services.gemini_service import GeminiService
 from app.services.retrieval_service import RetrievalService
 from app.data.data_fetcher import FinancialDataFetcher
+from app.data.facts_snapshot import build_financial_facts_snapshot, format_snapshot_for_prompt
 from datetime import datetime
 from typing import List, Dict, Any, Optional
 
@@ -118,6 +119,15 @@ class ReportGenerator:
                 })
         except Exception:
             pass
+
+        facts_snapshot = build_financial_facts_snapshot(
+            query=company_term or query,
+            stock_docs=stock_docs if "stock_docs" in locals() else None,
+            news_docs=news_docs if "news_docs" in locals() else None,
+        )
+        snapshot_block = format_snapshot_for_prompt(facts_snapshot)
+        if snapshot_block:
+            context.insert(0, snapshot_block)
         
         # Generate report
         if structured:
@@ -142,6 +152,7 @@ class ReportGenerator:
             "report_type": report_type,
             "as_of_date": as_of_date,
             "content": report_content,
+            "facts_snapshot": facts_snapshot,
             "sources": [
                 {
                     "id": doc["id"],
