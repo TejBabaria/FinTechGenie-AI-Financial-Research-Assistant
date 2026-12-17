@@ -378,7 +378,7 @@ const ReportGenerator = () => {
   const [resolvingCompany, setResolvingCompany] = useState(false);
   const [activeQuery, setActiveQuery] = useState('');
   const [reportType, setReportType] = useState('general');
-  const [structured, setStructured] = useState(true);
+  const structured = true;
   const [selectedSections, setSelectedSections] = useState(DEFAULT_SECTIONS_BY_TYPE.general);
   const [sectionsError, setSectionsError] = useState('');
   const [loading, setLoading] = useState(false);
@@ -731,18 +731,6 @@ const ReportGenerator = () => {
                     <option value="market_analysis">Market Analysis</option>
                   </Select>
                 </FormGroup>
-
-                <CheckboxContainer>
-                  <Checkbox
-                    type="checkbox"
-                    id="structured"
-                    checked={structured}
-                    onChange={(e) => setStructured(e.target.checked)}
-                  />
-                  <Label htmlFor="structured" style={{ display: 'inline', marginBottom: 0 }}>
-                    Generate structured report with sections
-                  </Label>
-                </CheckboxContainer>
 
                 {structured && (
                   <FormGroup>
