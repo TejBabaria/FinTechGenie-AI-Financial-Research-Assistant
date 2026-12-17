@@ -211,12 +211,32 @@ const GeminiChat = () => {
       setMessages(prev => [...prev, { role: 'assistant', content: text, sources, reportKey: currentReportKey }]);
     } catch (error) {
       console.error('Error:', error);
+      // If active_report pointed to a stale report ID from a previous server instance,
+      // clear the stale report ID and retry cleanly once.
+      if (error.response?.status === 404 && activeReport?.id !== undefined) {
+        try {
+          localStorage.removeItem('vittsaar_active_report');
+          const retryRes = await api.post('/chat', {
+            message: query,
+            history: [],
+            active_report: activeReport?.content ? activeReport : null,
+          });
+          const text = retryRes.data?.reply || 'No response received.';
+          const sources = retryRes.data?.sources || [];
+          setMessages(prev => [...prev, { role: 'assistant', content: text, sources, reportKey: null }]);
+          setIsLoading(false);
+          return;
+        } catch (retryErr) {
+          console.error('Retry error:', retryErr);
+        }
+      }
       setLastFailedQuery(query);
+      const detail = error.response?.data?.detail;
       setMessages(prev => [
         ...prev,
         {
           role: 'assistant',
-          content: 'The AI service is temporarily unavailable. Please try again.',
+          content: detail || 'The AI service is temporarily unavailable. Please try again.',
           isError: true,
         },
       ]);

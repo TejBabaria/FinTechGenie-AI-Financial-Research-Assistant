@@ -178,7 +178,16 @@ async def chat_with_rag(request: ChatRequest):
     try:
         canonical_report: Optional[Dict[str, Any]] = None
         if request.report_id is not None:
-            canonical_report = _load_saved_report(request.report_id)
+            try:
+                canonical_report = _load_saved_report(request.report_id)
+            except HTTPException:
+                # If the DB was reset (e.g. ephemeral container restart) but client
+                # supplied the full active_report snapshot, fall back to it;
+                # pure report_id-only requests still return 404.
+                if request.active_report and request.active_report.get("content"):
+                    canonical_report = request.active_report
+                else:
+                    raise
         elif request.active_report:
             raw_id = request.active_report.get("id")
             if isinstance(raw_id, int):
@@ -189,12 +198,19 @@ async def chat_with_rag(request: ChatRequest):
             else:
                 canonical_report = request.active_report
 
+        company_filter = None
+        if canonical_report:
+            snap_ci = (canonical_report.get("facts_snapshot") or {}).get("company_identity") or {}
+            company_filter = snap_ci.get("company_name") or canonical_report.get("query")
+            if company_filter and " - " in str(company_filter):
+                company_filter = str(company_filter).split(" - ", 1)[0].strip()
+
         documents = []
         try:
             documents = await report_generator.retrieval_service.retrieve_relevant_documents(
                 request.message,
                 top_k=request.top_k,
-                company=canonical_report.get("query") if canonical_report else None,
+                company=company_filter,
             )
         except Exception:
             documents = []
