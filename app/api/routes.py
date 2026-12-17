@@ -2,7 +2,7 @@ from fastapi import APIRouter, UploadFile, File, Form, HTTPException
 from typing import List, Optional, Dict, Any
 from pydantic import BaseModel
 from app.services.report_generator import ReportGenerator
-from app.services.gemini_service import validate_summary_bullets
+from app.services.gemini_service import validate_summary_bullets, sanitize_summary_error
 from app.services.focus_taxonomy import (
     OVERALL_FOCUS,
     APPROVED_SECTIONS,
@@ -408,7 +408,7 @@ async def _generate_and_persist_summary(report_id: int, force_retry: bool = Fals
                 "summary_error": None,
             }
         except Exception as exc:
-            err_msg = str(exc) or "Summary generation failed."
+            err_msg = sanitize_summary_error(exc)
             fail_iso = datetime.utcnow().isoformat()
             with sqlite3.connect(DB_PATH) as conn:
                 conn.execute(

@@ -4,6 +4,91 @@ import google.generativeai as genai
 from app.core.config import settings
 from typing import List, Dict, Any, Optional
 
+_QUICK_SUMMARY_SCHEMA = genai.protos.Schema(
+    type=genai.protos.Type.ARRAY,
+    items=genai.protos.Schema(
+        type=genai.protos.Type.OBJECT,
+        properties={
+            "title": genai.protos.Schema(type=genai.protos.Type.STRING),
+            "detail": genai.protos.Schema(type=genai.protos.Type.STRING),
+            "section": genai.protos.Schema(type=genai.protos.Type.STRING),
+        },
+        required=["title", "detail", "section"],
+    ),
+)
+
+_PERMANENT_ERROR_MARKERS = (
+    "api_key",
+    "api key",
+    "unauthenticated",
+    "permission denied",
+    "permission_denied",
+    "invalid_argument",
+    "invalid argument",
+    "not found",
+    "401",
+    "403",
+    "404",
+    "configuration",
+)
+
+_TRANSIENT_ERROR_MARKERS = (
+    "timeout",
+    "timed out",
+    "deadline",
+    "rate limit",
+    "resource exhausted",
+    "resource_exhausted",
+    "too many requests",
+    "temporarily unavailable",
+    "service unavailable",
+    "internal error",
+    "connection",
+    "reset by peer",
+    "429",
+    "500",
+    "502",
+    "503",
+    "504",
+)
+
+
+def is_retryable_summary_error(exc: Exception) -> bool:
+    """
+    Return True only for malformed/validation output (ValueError) or recognized
+    transient provider/network failures. Never retry permanent auth/config errors.
+    """
+    if isinstance(exc, ValueError):
+        return True
+    if isinstance(exc, (TimeoutError, ConnectionError)):
+        return True
+
+    cls_name = type(exc).__name__.lower()
+    msg = str(exc).lower()
+    combined = f"{cls_name} {msg}"
+
+    if any(marker in combined for marker in _PERMANENT_ERROR_MARKERS):
+        return False
+    if any(marker in combined for marker in _TRANSIENT_ERROR_MARKERS):
+        return True
+    return False
+
+
+def sanitize_summary_error(exc: Exception) -> str:
+    """Return safe, actionable error wording without leaking credentials or raw tracebacks."""
+    cls_name = type(exc).__name__.lower()
+    msg = str(exc).lower()
+    combined = f"{cls_name} {msg}"
+
+    if any(marker in combined for marker in _PERMANENT_ERROR_MARKERS):
+        return "Summary generation is unavailable due to AI provider authentication or configuration."
+    if isinstance(exc, ValueError):
+        return "Summary formatting failed validation after retry. Please try Retry Summary."
+    if is_retryable_summary_error(exc):
+        return "Temporary AI service error while generating summary. Please try Retry Summary."
+    return "Summary generation failed. Please try Retry Summary."
+
+
 def validate_summary_bullets(raw_bullets: Any, content: Any) -> List[Dict[str, str]]:
     """
     Strictly validate Quick Summary bullets:
@@ -180,19 +265,35 @@ STRICT RULES:
 COMPLETED REPORT:
 {report_text}"""
 
-        response = self.model.generate_content(prompt)
-        raw_text = (response.text or "").strip()
-        if not raw_text:
-            raise ValueError("Summary generation returned empty output.")
+        generation_config = genai.types.GenerationConfig(
+            response_mime_type="application/json",
+            response_schema=_QUICK_SUMMARY_SCHEMA,
+            temperature=0.2,
+        )
 
-        # Strip optional markdown code fences only; require strict JSON parsing
-        cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw_text, flags=re.IGNORECASE | re.DOTALL).strip()
-        try:
-            parsed = json.loads(cleaned)
-        except Exception as exc:
-            raise ValueError(f"Summary output was not valid JSON: {exc}") from exc
+        last_exc: Optional[Exception] = None
+        for attempt in range(2):
+            try:
+                response = self.model.generate_content(prompt, generation_config=generation_config)
+                raw_text = (getattr(response, "text", None) or "").strip()
+                if not raw_text:
+                    raise ValueError("Summary generation returned empty output.")
 
-        return validate_summary_bullets(parsed, content)
+                # Strip optional markdown code fences only; require strict JSON parsing
+                cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw_text, flags=re.IGNORECASE | re.DOTALL).strip()
+                try:
+                    parsed = json.loads(cleaned)
+                except Exception as exc:
+                    raise ValueError(f"Summary output was not valid JSON: {exc}") from exc
+
+                return validate_summary_bullets(parsed, content)
+            except Exception as exc:
+                last_exc = exc
+                if attempt == 0 and is_retryable_summary_error(exc):
+                    continue
+                raise
+
+        raise last_exc  # pragma: no cover
 
     def detect_document_type(self, sample_text: str) -> Dict[str, Any]:
         """
