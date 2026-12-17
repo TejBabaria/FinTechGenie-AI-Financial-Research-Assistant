@@ -307,14 +307,23 @@ const SourceScore = styled.span`
   font-weight: 500;
 `;
 
-const DEFAULT_SECTIONS = [
-  'Executive Summary',
-  'Market Overview',
-  'Key Trends',
-  'Financial Metrics',
-  'Risk Analysis',
-  'Recommendations',
+const APPROVED_SECTIONS = [
+  { id: 'executive_summary', label: 'Executive Summary' },
+  { id: 'business_overview', label: 'Business Overview' },
+  { id: 'financial_performance', label: 'Financial Performance' },
+  { id: 'recent_developments', label: 'Recent Developments' },
+  { id: 'competitive_position', label: 'Competitive Position' },
+  { id: 'risks', label: 'Risks' },
+  { id: 'outlook', label: 'Outlook' },
 ];
+
+const DEFAULT_SECTIONS_BY_TYPE = {
+  general: ['executive_summary', 'business_overview', 'financial_performance', 'recent_developments', 'risks', 'outlook'],
+  equity: ['executive_summary', 'financial_performance', 'recent_developments', 'competitive_position', 'risks', 'outlook'],
+  venture_capital: ['executive_summary', 'business_overview', 'recent_developments', 'competitive_position', 'risks', 'outlook'],
+  investment_banking: ['executive_summary', 'financial_performance', 'recent_developments', 'competitive_position', 'risks'],
+  market_analysis: ['executive_summary', 'business_overview', 'recent_developments', 'competitive_position', 'outlook'],
+};
 
 const ReportGenerator = () => {
   const [companyName, setCompanyName] = useState('');
@@ -327,9 +336,8 @@ const ReportGenerator = () => {
   const [activeQuery, setActiveQuery] = useState('');
   const [reportType, setReportType] = useState('general');
   const [structured, setStructured] = useState(true);
-  const [selectedSections, setSelectedSections] = useState(DEFAULT_SECTIONS);
-  const [showCustomInput, setShowCustomInput] = useState(false);
-  const [customSections, setCustomSections] = useState('');
+  const [selectedSections, setSelectedSections] = useState(DEFAULT_SECTIONS_BY_TYPE.general);
+  const [sectionsError, setSectionsError] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [report, setReport] = useState(null);
@@ -420,7 +428,10 @@ const ReportGenerator = () => {
     setCompanyProfile(null);
     setFocusOptions([{ id: 'overall', label: 'Overall Company Analysis' }]);
 
-    if (!clean) return;
+    if (!clean) {
+      setResolvingCompany(false);
+      return;
+    }
 
     let cancelled = false;
     const timer = setTimeout(async () => {
@@ -443,6 +454,7 @@ const ReportGenerator = () => {
 
     return () => {
       cancelled = true;
+      setResolvingCompany(false);
       clearTimeout(timer);
     };
   }, [companyName]);
@@ -465,15 +477,14 @@ const ReportGenerator = () => {
       : (companyProfile?.company_name || cleanCompany);
     setActiveQuery(displayQuery);
     setError('');
+    setSectionsError('');
 
     let sections = null;
     if (structured) {
-      const extra = showCustomInput && customSections.trim()
-        ? customSections.split(',').map(s => s.trim()).filter(Boolean)
-        : [];
-      sections = Array.from(new Set([...selectedSections, ...extra]));
+      const selectedSet = new Set(selectedSections);
+      sections = APPROVED_SECTIONS.map(s => s.id).filter(id => selectedSet.has(id));
       if (sections.length === 0) {
-        setError('Please select at least one report section or add a custom section.');
+        setSectionsError('Please select at least one approved report section.');
         return;
       }
     }
@@ -606,7 +617,12 @@ const ReportGenerator = () => {
                   <Select
                     id="reportType"
                     value={reportType}
-                    onChange={(e) => setReportType(e.target.value)}
+                    onChange={(e) => {
+                      const nextType = e.target.value;
+                      setReportType(nextType);
+                      setSelectedSections(DEFAULT_SECTIONS_BY_TYPE[nextType] || DEFAULT_SECTIONS_BY_TYPE.general);
+                      setSectionsError('');
+                    }}
                   >
                     <option value="general">General Financial Analysis</option>
                     <option value="equity">Equity Research</option>
@@ -631,43 +647,32 @@ const ReportGenerator = () => {
                 {structured && (
                   <FormGroup>
                     <Label>Report Sections</Label>
-                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem', marginBottom: '0.75rem' }}>
-                      {DEFAULT_SECTIONS.map((sec) => {
-                        const active = selectedSections.includes(sec);
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem', marginBottom: '0.5rem' }}>
+                      {APPROVED_SECTIONS.map((sec) => {
+                        const active = selectedSections.includes(sec.id);
                         return (
                           <SectionChip
-                            key={sec}
+                            key={sec.id}
                             type="button"
                             active={active}
                             onClick={() => {
+                              setSectionsError('');
                               if (active) {
-                                setSelectedSections(selectedSections.filter(s => s !== sec));
+                                setSelectedSections(selectedSections.filter(id => id !== sec.id));
                               } else {
-                                setSelectedSections([...selectedSections, sec]);
+                                setSelectedSections([...selectedSections, sec.id]);
                               }
                             }}
                           >
-                            {active ? '✓' : '+'} {sec}
+                            {active ? '✓' : '+'} {sec.label}
                           </SectionChip>
                         );
                       })}
                     </div>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="small"
-                      onClick={() => setShowCustomInput(!showCustomInput)}
-                    >
-                      {showCustomInput ? '− Hide Custom Section' : '+ Custom Section'}
-                    </Button>
-                    {showCustomInput && (
-                      <Input
-                        id="customSections"
-                        style={{ marginTop: '0.75rem' }}
-                        value={customSections}
-                        onChange={(e) => setCustomSections(e.target.value)}
-                        placeholder="E.g., Recent News, Competitor Landscape (comma-separated)"
-                      />
+                    {sectionsError && (
+                      <div style={{ color: '#F87171', fontSize: '0.85rem', marginTop: '0.35rem' }}>
+                        {sectionsError}
+                      </div>
                     )}
                   </FormGroup>
                 )}

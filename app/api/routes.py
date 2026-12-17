@@ -4,8 +4,11 @@ from pydantic import BaseModel
 from app.services.report_generator import ReportGenerator
 from app.services.focus_taxonomy import (
     OVERALL_FOCUS,
+    APPROVED_SECTIONS,
+    DEFAULT_SECTIONS_BY_TYPE,
     derive_focuses_from_profile,
     validate_focus_for_options,
+    validate_and_normalize_sections,
 )
 from app.data.indexing import DataIndexer
 from app.data.data_fetcher import FinancialDataFetcher
@@ -205,23 +208,28 @@ async def _resolve_company_profile(company_name: str) -> Dict[str, Any]:
             "message": "",
         }
 
-    # Fallback check for non-Indian/unsupported profiles: see if news or indexed docs exist
+    # Fallback check for non-Indian/unsupported profiles: require actual company-identity match in news or indexed docs
+    significant_tokens = [t.lower() for t in clean_name.split() if len(t) >= 3]
     has_news = False
     try:
         news_docs = await financial_data_fetcher.fetch_financial_news(query=clean_name)
-        has_news = len(news_docs) > 0
+        for nd in news_docs[:10]:
+            ntext = f"{nd.get('metadata', {}).get('title', '')} {nd.get('text', '')}".lower()
+            if clean_name.lower() in ntext or (significant_tokens and all(t in ntext for t in significant_tokens[:2])):
+                has_news = True
+                break
     except Exception:
         has_news = False
 
     has_indexed = False
-    if not has_news:
+    if not has_news and significant_tokens:
         try:
-            idx_docs = await report_generator.retrieval_service.retrieve_relevant_documents(clean_name, top_k=2)
-            token = clean_name.split()[0].lower()
-            has_indexed = any(
-                (d.get("score") or 0) >= 0.72 or token in (d.get("text") or "").lower()
-                for d in idx_docs
-            )
+            idx_docs = await report_generator.retrieval_service.retrieve_relevant_documents(clean_name, top_k=3)
+            for d in idx_docs:
+                dtext = f"{d.get('source', '')} {d.get('text', '')}".lower()
+                if clean_name.lower() in dtext or all(t in dtext for t in significant_tokens[:2]):
+                    has_indexed = True
+                    break
         except Exception:
             has_indexed = False
 
@@ -249,18 +257,34 @@ async def resolve_company(company_name: str):
     """Resolve a company name to its verified profile, industry, and supported analysis focuses"""
     return await _resolve_company_profile(company_name)
 
+@router.get("/report-sections", response_model=Dict[str, Any])
+async def get_approved_sections():
+    """Return approved predefined report sections and defaults by report type"""
+    return {
+        "sections": APPROVED_SECTIONS,
+        "defaults_by_type": DEFAULT_SECTIONS_BY_TYPE,
+    }
+
 # Report generation endpoint
 @router.post("/generate-report", response_model=Dict[str, Any])
 async def generate_report(request: ReportRequest):
-    """Generate a comprehensive research report based on a validated company and focus"""
+    """Generate a comprehensive research report based on a validated company, focus, and approved sections"""
     raw_company = (request.company_name or "").strip()
     if not raw_company and request.query:
         raw_company = request.query.split(" - ")[0].strip()
 
     if not raw_company:
         raise HTTPException(status_code=422, detail="Company name cannot be empty.")
-    if request.structured and request.sections is not None and len(request.sections) == 0:
-        raise HTTPException(status_code=422, detail="Please select at least one report section.")
+
+    section_ids = None
+    section_labels = None
+    if request.structured:
+        try:
+            section_ids, section_labels = validate_and_normalize_sections(
+                request.sections, request.report_type
+            )
+        except ValueError as ve:
+            raise HTTPException(status_code=422, detail=str(ve))
 
     profile = await _resolve_company_profile(raw_company)
     if not profile["has_evidence"]:
@@ -284,9 +308,13 @@ async def generate_report(request: ReportRequest):
             query=effective_query,
             report_type=request.report_type,
             structured=request.structured,
-            sections=request.sections,
+            sections=section_labels,
             top_k=request.top_k
         )
+        content_val = report.get("content")
+        if not content_val or (isinstance(content_val, dict) and len(content_val) == 0):
+            raise HTTPException(status_code=502, detail="Report generation produced empty output. Please retry.")
+
         created_at = datetime.utcnow().isoformat()
         with sqlite3.connect(DB_PATH) as conn:
             cursor = conn.execute(
@@ -295,7 +323,7 @@ async def generate_report(request: ReportRequest):
                     report.get("query", effective_query),
                     report.get("report_type", request.report_type),
                     1 if request.structured else 0,
-                    json.dumps(report.get("content", "")),
+                    json.dumps(content_val),
                     json.dumps(report.get("sources", [])),
                     created_at,
                 )
@@ -304,6 +332,8 @@ async def generate_report(request: ReportRequest):
             report["created_at"] = created_at
             report["focus"] = selected_focus
             report["industry"] = profile.get("industry", "")
+            if section_ids is not None:
+                report["section_ids"] = section_ids
         return report
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Error generating report: {str(e)}")
