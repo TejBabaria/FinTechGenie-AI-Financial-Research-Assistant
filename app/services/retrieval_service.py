@@ -92,17 +92,11 @@ class RetrievalService:
         query: str,
         top_k: int = None,
         min_score: Optional[float] = None,
+        company: Optional[str] = None,
     ) -> List[Dict[str, Any]]:
         """
-        Retrieve relevant documents for a query, filtering out low-similarity matches.
-        
-        Args:
-            query: The user's query
-            top_k: Number of documents to retrieve (defaults to MAX_DOCUMENTS_RETRIEVED)
-            min_score: Minimum cosine similarity threshold (defaults to RETRIEVAL_MIN_SCORE or 0.35)
-            
-        Returns:
-            List of relevant documents with their metadata and text
+        Retrieve relevant documents for a query, filtering out low-similarity matches
+        and unrelated-company indexed metadata when company is specified.
         """
         if top_k is None:
             top_k = settings.MAX_DOCUMENTS_RETRIEVED
@@ -119,19 +113,27 @@ class RetrievalService:
             include_metadata=True
         )
         
-        # Format results, enforcing minimum similarity threshold
+        target_company = (company or "").strip().lower()
+        # Format results, enforcing minimum similarity threshold & company metadata isolation
         documents = []
         for match in results.get('matches', []):
             score = float(match.get('score', 0.0) or 0.0)
             if score < min_score:
                 continue
+            md = match.get('metadata') or {}
+            if target_company:
+                md_company = str(
+                    md.get('company') or md.get('company_name') or md.get('stock_name') or ''
+                ).strip().lower()
+                if md_company and target_company not in md_company and md_company not in target_company:
+                    continue
             documents.append({
                 'id': match['id'],
                 'score': score,
-                'text': match['metadata'].get('text', ''),
-                'source': match['metadata'].get('source', ''),
-                'date': match['metadata'].get('date', ''),
-                'metadata': match['metadata']
+                'text': md.get('text', ''),
+                'source': md.get('source', ''),
+                'date': md.get('date', ''),
+                'metadata': md
             })
             
         return documents

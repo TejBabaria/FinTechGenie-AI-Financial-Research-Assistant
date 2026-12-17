@@ -24,6 +24,7 @@ class Settings:
     PINECONE_INDEX_NAME: str = os.getenv("PINECONE_INDEX_NAME")
     EMBEDDING_MODEL: str = os.getenv("EMBEDDING_MODEL")
     MAX_DOCUMENTS_RETRIEVED: int = int(os.getenv("MAX_DOCUMENTS_RETRIEVED"))
+    RETRIEVAL_MIN_SCORE: float = max(0.0, min(1.0, float(os.getenv("RETRIEVAL_MIN_SCORE", "0.35"))))
     
     # Report Generation
     DEFAULT_REPORT_SECTIONS = [

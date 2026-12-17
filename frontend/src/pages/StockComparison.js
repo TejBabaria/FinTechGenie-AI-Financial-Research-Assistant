@@ -196,14 +196,45 @@ const StockComparison = () => {
     };
 
     const selectComparableFinancials = (d1, d2) => {
-      const f1 = d1.raw_data?.financials || [];
-      const f2 = d2.raw_data?.financials || [];
+      const f1 = [...(d1.raw_data?.financials || [])];
+      const f2 = [...(d2.raw_data?.financials || [])];
+      const sortDesc = (arr) =>
+        arr.sort((a, b) => {
+          const fyDiff = (parseInt(b.FiscalYear, 10) || 0) - (parseInt(a.FiscalYear, 10) || 0);
+          if (fyDiff !== 0) return fyDiff;
+          return String(b.EndDate || '').localeCompare(String(a.EndDate || ''));
+        });
+      sortDesc(f1);
+      sortDesc(f2);
+
+      const getMeta = (s) => ({
+        fy: String(s.FiscalYear || '').trim(),
+        type: String(s.Type || '').trim().toLowerCase(),
+        endDate: String(s.EndDate || '').trim(),
+        quarter: String(s.Quarter || s.quarter || s.fiscalPeriodNumber || '').trim(),
+        basis: String(s.Basis || s.basis || s.reportingBasis || s.ReportingBasis || '').trim().toLowerCase(),
+        unit: String(s.Unit || s.unit || s.currencyUnit || s.CurrencyUnit || '').trim().toLowerCase(),
+      });
+
+      const isComplete = (m) =>
+        Boolean(m.fy && m.type && m.endDate && m.basis && m.basis !== 'unknown' && m.unit && m.unit !== 'unknown') &&
+        (m.type !== 'quarterly' || Boolean(m.quarter));
+
       for (const s1 of f1) {
-        const match = f2.find(
-          (s2) =>
-            String(s2.FiscalYear || '') === String(s1.FiscalYear || '') &&
-            String(s2.Type || '').toLowerCase() === String(s1.Type || '').toLowerCase()
-        );
+        const m1 = getMeta(s1);
+        if (!isComplete(m1)) continue;
+        const match = f2.find((s2) => {
+          const m2 = getMeta(s2);
+          if (!isComplete(m2)) return false;
+          return (
+            m1.fy === m2.fy &&
+            m1.type === m2.type &&
+            m1.endDate === m2.endDate &&
+            m1.quarter === m2.quarter &&
+            m1.basis === m2.basis &&
+            m1.unit === m2.unit
+          );
+        });
         if (match) {
           return { stmt1: s1, stmt2: match, compatible: true };
         }
@@ -237,7 +268,7 @@ const StockComparison = () => {
               <p style={{ fontSize: '0.85rem', opacity: 0.85 }}>Period: {formatPeriodLabel(stmt1)}</p>
               {!periodsCompatible && (
                 <p style={{ fontSize: '0.85rem', color: '#FBBF24' }}>
-                  Compatible fiscal period/basis unavailable between both companies.
+                  Compatible fiscal period, quarter/end date, reporting basis, and unit unavailable between both companies.
                 </p>
               )}
               {periodsCompatible && stmt1?.stockFinancialMap && 
@@ -272,7 +303,7 @@ const StockComparison = () => {
               <p style={{ fontSize: '0.85rem', opacity: 0.85 }}>Period: {formatPeriodLabel(stmt2)}</p>
               {!periodsCompatible && (
                 <p style={{ fontSize: '0.85rem', color: '#FBBF24' }}>
-                  Compatible fiscal period/basis unavailable between both companies.
+                  Compatible fiscal period, quarter/end date, reporting basis, and unit unavailable between both companies.
                 </p>
               )}
               {periodsCompatible && stmt2?.stockFinancialMap && 

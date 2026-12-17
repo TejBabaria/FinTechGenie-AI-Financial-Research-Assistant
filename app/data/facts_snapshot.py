@@ -88,6 +88,10 @@ def compute_yoy_growth(
     """
     if current_val is None or prior_val is None:
         return {"value": None, "compatible": False, "reason": "Missing current or prior value."}
+    if not current_unit or current_unit.strip().lower() == "unknown" or not prior_unit or prior_unit.strip().lower() == "unknown":
+        return {"value": None, "compatible": False, "reason": "Reporting unit is unknown."}
+    if not current_basis or current_basis.strip().lower() == "unknown" or not prior_basis or prior_basis.strip().lower() == "unknown":
+        return {"value": None, "compatible": False, "reason": "Reporting basis is unknown."}
     if current_type != prior_type:
         return {
             "value": None,
@@ -272,7 +276,7 @@ def build_financial_facts_snapshot(
                         prev_stmt = cand
                         break
 
-            if prev_stmt is None and len(annuals) >= 2 and cur_fy_int is not None:
+            if prev_stmt is None and cur_fy_int is not None:
                 snapshot["data_gaps"].append(
                     f"Adjacent prior fiscal year (FY{cur_fy_int - 1}) statement is missing; YoY growth not computed."
                 )
