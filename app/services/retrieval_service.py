@@ -1,7 +1,7 @@
 import google.generativeai as genai
 from pinecone import Pinecone, ServerlessSpec
 from app.core.config import settings
-from typing import List, Dict, Any
+from typing import List, Dict, Any, Optional
 import logging
 
 class RetrievalService:
@@ -87,19 +87,27 @@ class RetrievalService:
         
         return doc_id
     
-    async def retrieve_relevant_documents(self, query: str, top_k: int = None) -> List[Dict[str, Any]]:
+    async def retrieve_relevant_documents(
+        self,
+        query: str,
+        top_k: int = None,
+        min_score: Optional[float] = None,
+    ) -> List[Dict[str, Any]]:
         """
-        Retrieve relevant documents for a query
+        Retrieve relevant documents for a query, filtering out low-similarity matches.
         
         Args:
             query: The user's query
             top_k: Number of documents to retrieve (defaults to MAX_DOCUMENTS_RETRIEVED)
+            min_score: Minimum cosine similarity threshold (defaults to RETRIEVAL_MIN_SCORE or 0.35)
             
         Returns:
             List of relevant documents with their metadata and text
         """
         if top_k is None:
             top_k = settings.MAX_DOCUMENTS_RETRIEVED
+        if min_score is None:
+            min_score = float(getattr(settings, "RETRIEVAL_MIN_SCORE", 0.35))
             
         # Generate query embedding
         query_embedding = self.get_embedding(query)
@@ -111,12 +119,15 @@ class RetrievalService:
             include_metadata=True
         )
         
-        # Format results
+        # Format results, enforcing minimum similarity threshold
         documents = []
-        for match in results['matches']:
+        for match in results.get('matches', []):
+            score = float(match.get('score', 0.0) or 0.0)
+            if score < min_score:
+                continue
             documents.append({
                 'id': match['id'],
-                'score': match['score'],
+                'score': score,
                 'text': match['metadata'].get('text', ''),
                 'source': match['metadata'].get('source', ''),
                 'date': match['metadata'].get('date', ''),

@@ -490,7 +490,9 @@ const News = () => {
             <NewsContent>{newsText}</NewsContent>
             <NewsDate>
               <FiCalendar style={{ marginRight: '0.5rem' }} />
-              Fetched: {formatDate(stockInfo.metadata?.date)}
+              Retrieved: {stockInfo.metadata?.retrieved_at || formatDate(stockInfo.metadata?.date)}
+              {stockInfo.metadata?.quote_observed_at && ` • Quote: ${stockInfo.metadata.quote_observed_at}`}
+              {` • ${stockInfo.metadata?.freshness_note || 'Third-party market feed; quote may be delayed.'}`}
             </NewsDate>
           </NewsItem>
 

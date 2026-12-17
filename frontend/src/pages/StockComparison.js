@@ -195,6 +195,26 @@ const StockComparison = () => {
       return Number.isNaN(val) ? null : val;
     };
 
+    const selectComparableFinancials = (d1, d2) => {
+      const f1 = d1.raw_data?.financials || [];
+      const f2 = d2.raw_data?.financials || [];
+      for (const s1 of f1) {
+        const match = f2.find(
+          (s2) =>
+            String(s2.FiscalYear || '') === String(s1.FiscalYear || '') &&
+            String(s2.Type || '').toLowerCase() === String(s1.Type || '').toLowerCase()
+        );
+        if (match) {
+          return { stmt1: s1, stmt2: match, compatible: true };
+        }
+      }
+      return { stmt1: f1[0] || null, stmt2: f2[0] || null, compatible: false };
+    };
+
+    const { stmt1, stmt2, compatible: periodsCompatible } = selectComparableFinancials(data1, data2);
+    const formatPeriodLabel = (stmt) =>
+      stmt ? `FY${stmt.FiscalYear || 'N/A'} ${stmt.Type || ''} (ended ${stmt.EndDate || 'N/A'})` : 'No period data';
+
     return (
       <>
         <ComparisonContainer>
@@ -214,8 +234,14 @@ const StockComparison = () => {
 
             <ComparisonSection>
               <h3>Financial Metrics</h3>
-              {data1.raw_data?.financials?.[0]?.stockFinancialMap && 
-                Object.entries(data1.raw_data.financials[0].stockFinancialMap).map(([category, items]) => (
+              <p style={{ fontSize: '0.85rem', opacity: 0.85 }}>Period: {formatPeriodLabel(stmt1)}</p>
+              {!periodsCompatible && (
+                <p style={{ fontSize: '0.85rem', color: '#FBBF24' }}>
+                  Compatible fiscal period/basis unavailable between both companies.
+                </p>
+              )}
+              {periodsCompatible && stmt1?.stockFinancialMap && 
+                Object.entries(stmt1.stockFinancialMap).map(([category, items]) => (
                   <div key={category}>
                     <h4>{category}</h4>
                     {items.slice(0, 3).map((item, idx) => (
@@ -243,8 +269,14 @@ const StockComparison = () => {
 
             <ComparisonSection>
               <h3>Financial Metrics</h3>
-              {data2.raw_data?.financials?.[0]?.stockFinancialMap && 
-                Object.entries(data2.raw_data.financials[0].stockFinancialMap).map(([category, items]) => (
+              <p style={{ fontSize: '0.85rem', opacity: 0.85 }}>Period: {formatPeriodLabel(stmt2)}</p>
+              {!periodsCompatible && (
+                <p style={{ fontSize: '0.85rem', color: '#FBBF24' }}>
+                  Compatible fiscal period/basis unavailable between both companies.
+                </p>
+              )}
+              {periodsCompatible && stmt2?.stockFinancialMap && 
+                Object.entries(stmt2.stockFinancialMap).map(([category, items]) => (
                   <div key={category}>
                     <h4>{category}</h4>
                     {items.slice(0, 3).map((item, idx) => (

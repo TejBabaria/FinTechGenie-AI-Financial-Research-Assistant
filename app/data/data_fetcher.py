@@ -280,6 +280,9 @@ class FinancialDataFetcher:
                         "type": "indian_stock_data",
                         "stock_name": stock_name,
                         "date": datetime.now().strftime("%Y-%m-%d"),
+                        "retrieved_at": datetime.utcnow().strftime("%Y-%m-%dT%H:%M:%SZ"),
+                        "quote_observed_at": stock_data.get("lastUpdated") or stock_data.get("quoteTimestamp") or None,
+                        "freshness_note": "Third-party market feed (Indian Stock API); quote may be delayed.",
                         "source": "Indian Stock API",
                     },
                     "raw_data": stock_data
