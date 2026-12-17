@@ -35,7 +35,6 @@ class IndianStockService:
         }
         
         logging.info(f"Making request to {self.BASE_URL}/stock with params: {params}")
-        logging.info(f"Using headers: {self.headers}")
         
         try:
             async with aiohttp.ClientSession() as session:
@@ -224,6 +223,7 @@ class NewsAPIService:
         
         if query:
             params["q"] = query
+            params["sortBy"] = "publishedAt"
         if sources:
             params["sources"] = ",".join(sources)
         if category:

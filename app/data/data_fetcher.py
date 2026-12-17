@@ -25,10 +25,16 @@ class FinancialDataFetcher:
         Returns:
             List of processed news documents
         """
-        # Prepare search query
+        # Prepare search query with exact company/subsidiary aliases where helpful
         search_query = query
         if not search_query and symbols:
             search_query = " OR ".join(symbols)
+        if search_query:
+            lower_q = search_query.lower()
+            if "jio" in lower_q and "financial" in lower_q or lower_q.strip() == "jiofin":
+                search_query = '"Jio Financial Services" OR "Jio Credit" OR "JioBlackRock"'
+            elif len(search_query.split()) > 1 and " OR " not in search_query:
+                search_query = f'"{search_query}"'
             
         news_data = await self.news_api_service.get_financial_news(query=search_query, page_size=50)
         

@@ -288,6 +288,15 @@ const ViewReports = () => {
           });
       };
 
+      const formatNewsDate = (raw) => {
+        if (!raw) return 'Date unavailable';
+        const d = new Date(raw);
+        return Number.isNaN(d.getTime()) ? 'Date unavailable' : d.toLocaleDateString();
+      };
+
+      const decodeHtml = (str) =>
+        (str || '').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;/g, "'");
+
       let articles = [];
       if (stockId) {
         const newsQuery = stockId.toUpperCase() === 'JIOFIN' ? 'Jio Financial Services' : stockId;
@@ -301,7 +310,11 @@ const ViewReports = () => {
         if (sentimentRes.status === 'fulfilled' && sentimentRes.value.data?.data) {
           articles = [...articles, ...sentimentRes.value.data.data];
         }
-        setNews(normalizeAndMerge(articles));
+        if (newsRes.status === 'rejected' && sentimentRes.status === 'rejected') {
+          setError('News providers are temporarily unavailable. Please try again.');
+        } else {
+          setNews(normalizeAndMerge(articles));
+        }
       } else {
         const [indianRes, newsRes, sentimentRes] = await Promise.allSettled([
           fetchIndianStockNews({ limit: 10 }),
@@ -317,7 +330,11 @@ const ViewReports = () => {
         if (sentimentRes.status === 'fulfilled' && sentimentRes.value.data?.data) {
           articles = [...articles, ...sentimentRes.value.data.data];
         }
-        setNews(normalizeAndMerge(articles));
+        if (indianRes.status === 'rejected' && newsRes.status === 'rejected' && sentimentRes.status === 'rejected') {
+          setError('News providers are temporarily unavailable. Please try again.');
+        } else {
+          setNews(normalizeAndMerge(articles));
+        }
       }
     } catch (err) {
       console.error('Error fetching news:', err);
@@ -414,7 +431,11 @@ const ViewReports = () => {
             <p>Check back later for new content.</p>
           </EmptyState>
         ) : (
-          <ReportsGrid>
+          <>
+            <p style={{ textAlign: 'center', opacity: 0.7, marginBottom: '1.25rem', fontSize: '0.9rem' }}>
+              Showing {news.length} {news.length === 1 ? 'article' : 'articles'}
+            </p>
+            <ReportsGrid>
             {news.map((item) => (
               <ReportCard key={item.id} onClick={() => setSelectedNews(item)}>
                 <ReportHeader>
@@ -422,7 +443,12 @@ const ViewReports = () => {
                   <ReportMeta>
                     <span>
                       <FiCalendar />
-                      {new Date(item.metadata.published_at).toLocaleDateString()}
+                      {(() => {
+                        const raw = item.metadata.published_at || item.metadata.date;
+                        if (!raw) return 'Date unavailable';
+                        const d = new Date(raw);
+                        return Number.isNaN(d.getTime()) ? 'Date unavailable' : d.toLocaleDateString();
+                      })()}
                     </span>
                     <span>
                       <FiFileText />
@@ -434,23 +460,29 @@ const ViewReports = () => {
                   <p>{item.text.substring(0, 150)}...</p>
                 </ReportExcerpt>
                 <ReportFooter>
-                  <Button size="small">View Full Report</Button>
+                  <Button size="small">Read Summary</Button>
                 </ReportFooter>
               </ReportCard>
             ))}
           </ReportsGrid>
+          </>
         )}
         
         {selectedNews && (
           <ModalBackdrop onClick={() => setSelectedNews(null)}>
-            <ModalContent onClick={(e) => e.stopPropagation()}>
-              <CloseButton onClick={() => setSelectedNews(null)}>×</CloseButton>
+            <ModalContent role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
+              <CloseButton aria-label="Close article modal" onClick={() => setSelectedNews(null)}>×</CloseButton>
               <ReportHeader>
-                <ReportTitle>{selectedNews.metadata.title}</ReportTitle>
+                <ReportTitle>{(selectedNews.metadata.title || '').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;/g, "'")}</ReportTitle>
                 <ReportMeta>
                   <span>
                     <FiCalendar />
-                    {new Date(selectedNews.metadata.published_at).toLocaleDateString()}
+                    {(() => {
+                      const raw = selectedNews.metadata.published_at || selectedNews.metadata.date;
+                      if (!raw) return 'Date unavailable';
+                      const d = new Date(raw);
+                      return Number.isNaN(d.getTime()) ? 'Date unavailable' : d.toLocaleDateString();
+                    })()}
                   </span>
                   <span>
                     <FiFileText />

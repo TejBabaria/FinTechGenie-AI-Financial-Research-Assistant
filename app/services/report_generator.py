@@ -1,6 +1,7 @@
 from app.services.gemini_service import GeminiService
 from app.services.retrieval_service import RetrievalService
 from app.data.data_fetcher import FinancialDataFetcher
+from datetime import datetime
 from typing import List, Dict, Any, Optional
 
 class ReportGenerator:
@@ -28,19 +29,27 @@ class ReportGenerator:
         Returns:
             Dictionary containing the generated report
         """
-        # Retrieve relevant documents from Pinecone (with graceful fallback)
+        # Retrieve relevant documents from Pinecone (with graceful fallback & company relevance check)
+        company_term = query.split(" - ")[0].strip()
+        company_token = company_term.split()[0].lower() if company_term else ""
         documents = []
         try:
-            documents = await self.retrieval_service.retrieve_relevant_documents(query, top_k)
+            raw_docs = await self.retrieval_service.retrieve_relevant_documents(query, top_k)
+            for d in raw_docs:
+                text_lower = (d.get("text") or "").lower()
+                src_lower = (d.get("source") or "").lower()
+                # Keep if score >= 0.65 or if the company token appears in text/source
+                if (d.get("score") or 0) >= 0.65 or (company_token and (company_token in text_lower or company_token in src_lower)):
+                    documents.append(d)
         except Exception:
             documents = []
         
         # Extract text from documents for context
         context = [doc['text'] for doc in documents]
         live_sources = []
+        as_of_date = datetime.now().strftime("%d %B %Y")
 
         # Also fetch live stock financials & recent news for the company
-        company_term = query.split(" - ")[0].strip()
         try:
             stock_docs = await self.data_fetcher.fetch_indian_stock_data([company_term])
             for sd in stock_docs:
@@ -49,7 +58,7 @@ class ReportGenerator:
                 peers = raw.get("companyProfile", {}).get("peerCompanyList", [])[:4]
                 financials = raw.get("financials", [])[:2]
                 summary = (
-                    f"LIVE STOCK DATA (As of today): "
+                    f"LIVE STOCK DATA (As of {as_of_date}): "
                     f"Company={raw.get('companyName', company_term)}, "
                     f"Industry={raw.get('industry', 'N/A')}, "
                     f"NSE Price=Rs.{price.get('NSE', 'N/A')}, BSE Price=Rs.{price.get('BSE', 'N/A')}. "
@@ -61,8 +70,10 @@ class ReportGenerator:
                 live_sources.append({
                     "id": sd.get("id", "live-stock"),
                     "source": f"Indian Stock API ({raw.get('companyName', company_term)})",
-                    "date": sd.get("metadata", {}).get("date", ""),
-                    "relevance_score": 1.0,
+                    "title": f"{raw.get('companyName', company_term)} Live Quote & Financials",
+                    "url": "",
+                    "date": as_of_date,
+                    "source_type": "live_market",
                 })
         except Exception:
             pass
@@ -74,9 +85,11 @@ class ReportGenerator:
                 context.append(f"RECENT NEWS ({meta.get('published_at', '')}): {nd.get('text', '')}")
                 live_sources.append({
                     "id": nd.get("id", "live-news"),
-                    "source": meta.get("source") or meta.get("title") or "NewsAPI",
+                    "source": meta.get("source") or "NewsAPI",
+                    "title": meta.get("title") or meta.get("source") or "News Article",
+                    "url": meta.get("url") or "",
                     "date": (meta.get("published_at") or "")[:10],
-                    "relevance_score": 0.9,
+                    "source_type": "live_news",
                 })
         except Exception:
             pass
@@ -87,26 +100,32 @@ class ReportGenerator:
                 query=query,
                 context=context,
                 report_type=report_type,
-                sections=sections
+                sections=sections,
+                as_of_date=as_of_date,
             )
         else:
             report_content = await self.gemini_service.generate_response(
                 query=query,
                 context=context,
-                report_type=report_type
+                report_type=report_type,
+                as_of_date=as_of_date,
             )
         
         # Prepare response
         report = {
             "query": query,
             "report_type": report_type,
+            "as_of_date": as_of_date,
             "content": report_content,
             "sources": [
                 {
                     "id": doc["id"],
                     "source": doc["source"],
+                    "title": doc.get("metadata", {}).get("file_name") or doc["source"],
+                    "url": doc.get("metadata", {}).get("url", ""),
                     "date": doc["date"],
-                    "relevance_score": doc["score"]
+                    "relevance_score": doc["score"],
+                    "source_type": "indexed",
                 } for doc in documents
             ] + live_sources
         }

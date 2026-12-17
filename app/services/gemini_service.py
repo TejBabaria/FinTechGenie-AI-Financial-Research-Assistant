@@ -9,7 +9,8 @@ class GeminiService:
         self.model = genai.GenerativeModel('gemini-3.5-flash-lite')
     
     async def generate_response(self, query: str, context: List[str], 
-                               report_type: str = "general") -> str:
+                               report_type: str = "general",
+                               as_of_date: str = "") -> str:
         """
         Generate a response using the Gemini API with RAG approach
         
@@ -40,6 +41,7 @@ class GeminiService:
         Rules:
         - Start directly with the analysis. Do NOT include conversational preambles like "Here is the report" or "Based on the provided context".
         - Never say "no context was provided" or ask the user for documents.
+        - Use "{as_of_date or 'current observation'}" as the authoritative report date instead of vague words like "today".
         - Include relevant metrics, trends, and actionable recommendations grounded in the live data and context above.
         {grounding_instruction}
         """
@@ -52,7 +54,8 @@ class GeminiService:
                                         query: str, 
                                         context: List[str],
                                         report_type: str,
-                                        sections: Optional[List[str]] = None) -> Dict[str, str]:
+                                        sections: Optional[List[str]] = None,
+                                        as_of_date: str = "") -> Dict[str, str]:
         """
         Generate a structured report with predefined sections
         
@@ -89,7 +92,7 @@ class GeminiService:
             Rules:
             - Start directly with the content. Do NOT include conversational preambles like "Here is the {section} section".
             - Never say "no context was provided" or ask the user for documents.
-            - Always state an explicit "As of" date for prices and recent developments.
+            - Always state "{as_of_date or 'the current observation date'}" as the explicit "As of" date for prices and recent developments; avoid vague terms like "today".
             - Distinguish between regulatory approval and deal completion, and note shareholder dilution/governance impacts where relevant.
             - If financials/peers are available, include concrete numbers, peer comparisons, and valuation context.
             - Do NOT issue an unsupported BUY/SELL rating; tie any recommendation strictly to valuation multiples and earnings visibility (or state NEUTRAL/HOLD pending valuation).

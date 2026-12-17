@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import styled from 'styled-components';
 import api from '../services/api';
 import { FiUpload, FiCheck, FiAlertCircle, FiLoader, FiFileText, FiDatabase, FiFile } from 'react-icons/fi';
@@ -23,30 +24,31 @@ const IndexingOptions = styled.div`
 
 const OptionCard = styled(Card)`
   display: flex;
-  flex-direction: column;
+  flex-direction: row;
   align-items: center;
-  text-align: center;
-  padding: 2rem;
+  text-align: left;
+  gap: 1rem;
+  padding: 1rem 1.25rem;
   cursor: pointer;
-  border: 2px solid ${props => props.selected ? props.theme.colors.primary : 'transparent'};
+  border: 2px solid ${props => props.selected ? props.theme.colors.primary : props.theme.colors.border};
   transition: ${props => props.theme.transitions.default};
   
   &:hover {
-    transform: translateY(-5px);
+    transform: translateY(-2px);
   }
 `;
 
 const OptionIcon = styled.div`
-  width: 70px;
-  height: 70px;
-  border-radius: ${props => props.theme.borderRadius.full};
+  width: 44px;
+  height: 44px;
+  flex-shrink: 0;
+  border-radius: 12px;
   background-color: ${props => props.theme.colors.primary}22;
   color: ${props => props.theme.colors.primary};
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 1.75rem;
-  margin-bottom: 1.5rem;
+  font-size: 1.25rem;
 `;
 
 const FormCard = styled(Card)`
@@ -157,6 +159,7 @@ const LoadingContainer = styled.div`
 `;
 
 const DataIndexer = () => {
+  const navigate = useNavigate();
   const [indexType, setIndexType] = useState('pdf');
   const [file, setFile] = useState(null);
   const [textContent, setTextContent] = useState('');
@@ -179,6 +182,7 @@ const DataIndexer = () => {
   const handleFileChange = (e) => {
     if (e.target.files.length > 0) {
       setFile(e.target.files[0]);
+      e.target.value = '';
     }
   };
   
@@ -265,9 +269,14 @@ const DataIndexer = () => {
         )}
         
         {success && (
-          <SuccessMessage>
-            <FiCheck />
-            {success}
+          <SuccessMessage style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.75rem' }}>
+            <span style={{ display: 'flex', alignItems: 'center' }}>
+              <FiCheck />
+              {success}
+            </span>
+            <Button type="button" size="small" onClick={() => navigate('/generate-report')}>
+              Generate Report Using These Sources
+            </Button>
           </SuccessMessage>
         )}
         

@@ -340,6 +340,18 @@ const ReportGenerator = () => {
     loadHistory();
   }, []);
 
+  useEffect(() => {
+    try {
+      if (report) {
+        localStorage.setItem('vittsaar_active_report', JSON.stringify(report));
+      } else {
+        localStorage.removeItem('vittsaar_active_report');
+      }
+    } catch {
+      // ignore storage quota errors
+    }
+  }, [report]);
+
   const handleDownloadPdf = () => {
     if (!report) return;
     const doc = new jsPDF({ unit: 'pt', format: 'a4' });
@@ -365,7 +377,8 @@ const ReportGenerator = () => {
 
     const title = report.query || activeQuery || 'Financial Research Report';
     addWrappedText(title, 18, true, 8);
-    addWrappedText(`Report Type: ${(report.report_type || reportType).toUpperCase()}`, 10, false, 20);
+    const asOf = report.as_of_date ? ` • As of: ${report.as_of_date}` : '';
+    addWrappedText(`Report Type: ${(report.report_type || reportType).toUpperCase()}${asOf}`, 10, false, 20);
 
     if (typeof report.content === 'object' && report.content !== null) {
       for (const [section, body] of Object.entries(report.content)) {
@@ -376,30 +389,46 @@ const ReportGenerator = () => {
       addWrappedText(String(report.content || '').replace(/₹/g, 'Rs. ').replace(/[#*_`]/g, ''), 10.5, false, 14);
     }
 
+    if (report.sources && report.sources.length > 0) {
+      addWrappedText('Sources & Citations', 13, true, 6);
+      for (const src of report.sources) {
+        const line = [src.title || src.source, src.source, src.date, src.url].filter(Boolean).join(' — ');
+        addWrappedText(`• ${line}`, 9.5, false, 4);
+      }
+    }
+
     const safeName = title.replace(/[^a-z0-9]+/gi, '_').replace(/^_|_$/g, '');
     doc.save(`${safeName || 'VittSaar_Report'}.pdf`);
   };
   
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (!companyName.trim()) {
+      setError('Please enter a valid company name.');
+      return;
+    }
     const combinedQuery = focusArea.trim()
       ? `${companyName.trim()} - ${focusArea.trim()}`
       : companyName.trim();
     setActiveQuery(combinedQuery);
-    setLoading(true);
     setError('');
+
+    let sections = null;
+    if (structured) {
+      const extra = showCustomInput && customSections.trim()
+        ? customSections.split(',').map(s => s.trim()).filter(Boolean)
+        : [];
+      sections = Array.from(new Set([...selectedSections, ...extra]));
+      if (sections.length === 0) {
+        setError('Please select at least one report section or add a custom section.');
+        return;
+      }
+    }
+
+    setLoading(true);
     setReport(null);
     
     try {
-      // Combine checked default sections and any custom sections (deduplicated)
-      let sections = null;
-      if (structured) {
-        const extra = showCustomInput && customSections.trim()
-          ? customSections.split(',').map(s => s.trim()).filter(Boolean)
-          : [];
-        sections = Array.from(new Set([...selectedSections, ...extra]));
-      }
-      
       // Make API request with better error handling
       try {
         const reportData = await generateReport({
@@ -418,7 +447,7 @@ const ReportGenerator = () => {
           if (apiError.response.status === 404) {
             throw new Error('Report generation endpoint not found. Please check API configuration.');
           } else if (apiError.response.status === 422) {
-            throw new Error('Invalid request parameters. Please check your inputs.');
+            throw new Error(apiError.response.data?.detail || 'Invalid request parameters. Please check your inputs.');
           } else {
             throw new Error(apiError.response.data.detail || 'Server error occurred.');
           }
@@ -695,16 +724,31 @@ const ReportGenerator = () => {
             
             {report.sources && report.sources.length > 0 && (
               <SourcesSection>
-                <h3>Sources</h3>
+                <h3>Sources &amp; Citations</h3>
                 <SourcesList>
                   {report.sources.map((source, index) => (
                     <SourceItem key={source.id || index}>
                       <div>
-                        <strong>{source.source}</strong>
-                        {source.date && <div>{source.date}</div>}
+                        <strong>{source.title || source.source}</strong>
+                        <div style={{ fontSize: '0.85rem', opacity: 0.75 }}>
+                          {source.source}
+                          {source.date ? ` • ${source.date}` : ''}
+                          {source.url && (
+                            <>
+                              {' • '}
+                              <a href={source.url} target="_blank" rel="noopener noreferrer">
+                                Open link
+                              </a>
+                            </>
+                          )}
+                        </div>
                       </div>
                       <SourceScore>
-                        Relevance: {Math.round(source.relevance_score * 100)}%
+                        {source.source_type === 'indexed' && typeof source.relevance_score === 'number'
+                          ? `Relevance: ${Math.round(source.relevance_score * 100)}%`
+                          : source.source_type === 'live_market'
+                          ? 'Live Market'
+                          : 'Live News'}
                       </SourceScore>
                     </SourceItem>
                   ))}

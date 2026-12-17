@@ -98,26 +98,26 @@ const Footer = () => {
           <FooterSection>
             <h3>Features</h3>
             <FooterLinks>
-              <li><Link to="/generate-report">Report Generation</Link></li>
-              <li><Link to="/index-data">Data Indexing</Link></li>
-              <li><Link to="/view-reports">View Reports</Link></li>
+              <li><Link to="/generate-report">Generate Report</Link></li>
+              <li><Link to="/index-data">Upload Documents</Link></li>
+              <li><Link to="/view-reports">Financial News</Link></li>
             </FooterLinks>
           </FooterSection>
           
           <FooterSection>
-            <h3>Resources</h3>
+            <h3>Tools</h3>
             <FooterLinks>
-              <li><a href="#">Documentation</a></li>
-              <li><a href="#">API Reference</a></li>
-              <li><a href="#">Examples</a></li>
+              <li><Link to="/news">Stock Information</Link></li>
+              <li><Link to="/compare">Compare Stocks</Link></li>
+              <li><Link to="/reports">Sample Reports</Link></li>
             </FooterLinks>
           </FooterSection>
           
           <FooterSection>
-            <h3>Contact</h3>
+            <h3>Platform</h3>
             <FooterLinks>
-              <li><a href="mailto:info@vittsaar.com">info@vittsaar.com</a></li>
-              <li><a href="tel:+1234567890">+1 (234) 567-890</a></li>
+              <li><Link to="/about">About VittSaar</Link></li>
+              <li><Link to="/chat">AI Assistant</Link></li>
             </FooterLinks>
           </FooterSection>
         </FooterContent>

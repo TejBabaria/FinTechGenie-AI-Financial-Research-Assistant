@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import styled from 'styled-components';
 import { fetchNews } from '../services/api';
@@ -302,24 +302,24 @@ const theme = {
   },
 };
 
-const formatAmount = (value, displayName) => {
+const formatAmount = (value, displayName = '') => {
   const numValue = parseFloat(value);
-  const percentageTerms = ['Margin', 'Ratio', 'Rate', 'Growth', 'Return'];
-  const multipleTerms = ['P/E', 'P/B', 'EV/EBITDA'];
-  
-  if (percentageTerms.some(term => displayName.includes(term))) {
+  if (Number.isNaN(numValue)) return 'N/A';
+  const lower = displayName.toLowerCase();
+  const percentageTerms = ['margin', 'ratio', 'rate', 'growth', 'return'];
+  const multipleTerms = ['p/e', 'p/b', 'ev/ebitda'];
+  const shareTerms = ['shares', 'weighted'];
+
+  if (percentageTerms.some(term => lower.includes(term))) {
     return `${numValue.toFixed(2)}%`;
-  } else if (multipleTerms.some(term => displayName.includes(term))) {
-    return `${numValue.toFixed(2)}x`;
-  } else {
-    if (numValue >= 10000000) {
-      return `₹${(numValue / 10000000).toFixed(2)} Cr`;
-    } else if (numValue >= 100000) {
-      return `₹${(numValue / 100000).toFixed(2)} Lakh`;
-    } else {
-      return `₹${numValue.toFixed(2)}`;
-    }
   }
+  if (multipleTerms.some(term => lower.includes(term))) {
+    return `${numValue.toFixed(2)}x`;
+  }
+  if (shareTerms.some(term => lower.includes(term))) {
+    return `${numValue.toLocaleString('en-IN')} Cr`;
+  }
+  return `₹${numValue.toLocaleString('en-IN', { maximumFractionDigits: 2 })} Cr`;
 };
 
 const News = () => {
@@ -328,13 +328,15 @@ const News = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [connectionError, setConnectionError] = useState(false);
-  const [symbol, setSymbol] = useState('NIFTY');
+  const [symbol, setSymbol] = useState('Jio Financial Services Limited');
   const [stockType, setStockType] = useState('');
   const [query, setQuery] = useState('');
   const [stockData, setStockData] = useState(null);
   const [selectedMetric, setSelectedMetric] = useState('price');
+  const requestIdRef = useRef(0);
 
   const fetchNewsData = async () => {
+    const reqId = ++requestIdRef.current;
     try {
       setLoading(true);
       setError('');
@@ -346,18 +348,25 @@ const News = () => {
         index_data: false
       });
       
-      setStockData(response);
+      if (reqId !== requestIdRef.current) return;
+      if (!response?.data || response.data.length === 0) {
+        setError(`No stock information found for "${symbol}". Please select a listed equity from the dropdown.`);
+        setStockData(null);
+      } else {
+        setStockData(response);
+      }
       setLoading(false);
     } catch (err) {
+      if (reqId !== requestIdRef.current) return;
       console.error('Error fetching news:', err);
       
       if (err.message && err.message.includes('Network Error')) {
         setConnectionError(true);
-        setError('Failed to connect to the backend server.');
+        setError('Unable to reach the financial data service.');
       } else if (err.response && err.response.status === 422) {
         setError(`Invalid request parameters: ${err.response.data.detail || 'The API requires specific parameters.'}`);
       } else {
-        setError('Failed to fetch financial news. Please try again later.');
+        setError('Failed to fetch stock data. Please try again later.');
       }
       
       setLoading(false);
@@ -391,9 +400,9 @@ const News = () => {
           <StockCardHeader>
             <StockCardTitle>{rawData?.companyName}</StockCardTitle>
             <StockMetadata>
-              <span>{rawData?.industry}</span>
+              {rawData?.industry && rawData.industry !== 'None' && <span>{rawData.industry}</span>}
               {rawData?.currentPrice && (
-                <span>₹{rawData.currentPrice.NSE || rawData.currentPrice.BSE}</span>
+                <span>NSE/BSE: ₹{rawData.currentPrice.NSE || rawData.currentPrice.BSE}</span>
               )}
             </StockMetadata>
           </StockCardHeader>
@@ -474,12 +483,12 @@ const News = () => {
         </StockCard>
 
         <NewsSection>
-          <StockInfoTitle>Latest Market Updates</StockInfoTitle>
+          <StockInfoTitle>Company Summary</StockInfoTitle>
           <NewsItem>
             <NewsContent>{newsText}</NewsContent>
             <NewsDate>
               <FiCalendar style={{ marginRight: '0.5rem' }} />
-              {formatDate(stockInfo.metadata?.date)}
+              Fetched: {formatDate(stockInfo.metadata?.date)}
             </NewsDate>
           </NewsItem>
 
@@ -586,9 +595,8 @@ const News = () => {
         <PageTitle>Stock Information</PageTitle>
         
         <ApiInfoBox>
-          <ApiInfoTitle>Stock Information</ApiInfoTitle>
           <StockDescription>
-            Enter a stock symbol to fetch detailed information about Indian stocks, including company profile, key officers, and financial metrics.
+            Select an Indian listed equity to fetch live NSE/BSE prices, company profile, key officers, and financial metrics.
           </StockDescription>
           
           <form onSubmit={handleSubmit}>
@@ -604,8 +612,8 @@ const News = () => {
               />
             </FormGroup>
             
-            <Button type="submit" leftIcon={<FiRefreshCw />}>
-              Fetch Stock Data
+            <Button type="submit" disabled={loading} leftIcon={<FiRefreshCw />}>
+              {loading ? 'Fetching...' : 'Fetch Stock Data'}
             </Button>
           </form>
         </ApiInfoBox>
@@ -628,7 +636,7 @@ const News = () => {
               <li>The backend server is running on a different port</li>
               <li>There's a network issue preventing the connection</li>
             </ul>
-            <p>Please ensure the backend server is running on port 8000 and try again.</p>
+            <p>The financial data service is temporarily unavailable. Please try again shortly.</p>
             <RetryButton onClick={fetchNewsData} leftIcon={<FiRefreshCw />}>
               Retry Connection
             </RetryButton>

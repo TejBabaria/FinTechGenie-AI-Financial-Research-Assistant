@@ -43,7 +43,7 @@ const ChatHeader = styled.div`
 `;
 
 const MessagesContainer = styled.div`
-  height: 350px;
+  height: min(350px, 46vh);
   overflow-y: auto;
   padding: 0.75rem;
   border: 1px solid ${props => props.theme.colors.border};
@@ -161,6 +161,7 @@ const GeminiChat = () => {
   });
   const [input, setInput] = useState('');
   const [isLoading, setIsLoading] = useState(false);
+  const [lastFailedQuery, setLastFailedQuery] = useState(null);
   const messagesEndRef = useRef(null);
 
   useEffect(() => {
@@ -176,21 +177,39 @@ const GeminiChat = () => {
     const query = (textToSend ?? input).trim();
     if (!query || isLoading) return;
 
-    const historyPayload = messages.slice(-6).map(m => ({ role: m.role, content: m.content }));
+    const historyPayload = messages.slice(-10).map(m => ({ role: m.role, content: m.content }));
+    let activeReport = null;
+    try {
+      const rawReport = localStorage.getItem('vittsaar_active_report');
+      if (rawReport) activeReport = JSON.parse(rawReport);
+    } catch {
+      activeReport = null;
+    }
+
+    setLastFailedQuery(null);
     setMessages(prev => [...prev, { role: 'user', content: query }]);
     setInput('');
     setIsLoading(true);
 
     try {
-      const response = await api.post('/chat', { message: query, history: historyPayload });
+      const response = await api.post('/chat', {
+        message: query,
+        history: historyPayload,
+        active_report: activeReport,
+      });
       const text = response.data?.reply || 'No response received.';
       const sources = response.data?.sources || [];
       setMessages(prev => [...prev, { role: 'assistant', content: text, sources }]);
     } catch (error) {
       console.error('Error:', error);
+      setLastFailedQuery(query);
       setMessages(prev => [
         ...prev,
-        { role: 'assistant', content: 'Sorry, I encountered an error. Please try again.' },
+        {
+          role: 'assistant',
+          content: 'The AI service is temporarily unavailable. Please try again.',
+          isError: true,
+        },
       ]);
     }
     setIsLoading(false);
@@ -263,9 +282,40 @@ const GeminiChat = () => {
             ) : (
               <>
                 <ReactMarkdown>{message.content}</ReactMarkdown>
+                {message.isError && lastFailedQuery && index === messages.length - 1 && (
+                  <button
+                    type="button"
+                    onClick={() => sendMessage(lastFailedQuery)}
+                    style={{
+                      marginTop: '0.4rem',
+                      padding: '0.25rem 0.6rem',
+                      borderRadius: '6px',
+                      border: '1px solid currentColor',
+                      background: 'transparent',
+                      color: 'inherit',
+                      fontSize: '0.78rem',
+                      cursor: 'pointer'
+                    }}
+                  >
+                    Retry
+                  </button>
+                )}
                 {message.sources && message.sources.length > 0 && (
-                  <div style={{ marginTop: '0.5rem', paddingTop: '0.4rem', borderTop: '1px solid rgba(148,163,184,0.2)', fontSize: '0.75rem', opacity: 0.8 }}>
-                    Sources: {message.sources.map(s => s.source).filter(Boolean).join(', ')}
+                  <div style={{ marginTop: '0.5rem', paddingTop: '0.4rem', borderTop: '1px solid rgba(148,163,184,0.2)', fontSize: '0.75rem', opacity: 0.85 }}>
+                    Sources:{' '}
+                    {message.sources.map((s, i) => (
+                      <span key={i}>
+                        {i > 0 ? ', ' : ''}
+                        {s.url ? (
+                          <a href={s.url} target="_blank" rel="noopener noreferrer">
+                            {s.title || s.source}
+                          </a>
+                        ) : (
+                          <span>{s.title || s.source}</span>
+                        )}
+                        {s.date ? ` (${s.date})` : ''}
+                      </span>
+                    ))}
                   </div>
                 )}
               </>

@@ -9,6 +9,7 @@ import os
 import json
 import sqlite3
 import tempfile
+import uuid
 from dotenv import load_dotenv
 
 DB_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), "vittsaar.db")
@@ -56,42 +57,73 @@ class IndexTextRequest(BaseModel):
 class ChatRequest(BaseModel):
     message: str
     history: Optional[List[Dict[str, str]]] = None
+    active_report: Optional[Dict[str, Any]] = None
     top_k: Optional[int] = 5
 
 @router.post("/chat", response_model=Dict[str, Any])
 async def chat_with_rag(request: ChatRequest):
-    """Conversational RAG chat using Pinecone retrieval + Gemini"""
+    """Conversational RAG chat using active report, Pinecone retrieval, live data, and Gemini"""
     try:
-        documents = await report_generator.retrieval_service.retrieve_relevant_documents(
-            request.message, top_k=request.top_k
-        )
-        context_text = "\n\n".join(
-            [f"[{doc.get('source', 'Source')}]: {doc.get('text', '')}" for doc in documents]
-        )
+        documents = []
+        try:
+            documents = await report_generator.retrieval_service.retrieve_relevant_documents(
+                request.message, top_k=request.top_k
+            )
+        except Exception:
+            documents = []
+
+        context_parts = [
+            f"[{doc.get('source', 'Uploaded Doc')}]: {doc.get('text', '')}" for doc in documents
+        ]
+
+        if request.active_report:
+            ar_query = request.active_report.get("query", "")
+            ar_content = request.active_report.get("content", "")
+            if isinstance(ar_content, dict):
+                ar_text = "\n".join([f"## {k}\n{v}" for k, v in ar_content.items()])
+            else:
+                ar_text = str(ar_content)
+            context_parts.insert(0, f"[ACTIVE GENERATED REPORT: {ar_query}]\n{ar_text[:12000]}")
+
+        context_text = "\n\n".join(context_parts)
         history_text = ""
         if request.history:
             history_text = "\n".join(
-                [f"{m.get('role', 'user').upper()}: {m.get('content', '')}" for m in request.history[-6:]]
+                [f"{m.get('role', 'user').upper()}: {m.get('content', '')}" for m in request.history[-10:]]
             )
         prompt = f"""You are VittSaar, an expert Indian financial analyst and stock market assistant.
 Answer the user's question conversationally, clearly, and concisely.
-If the retrieved context below is relevant, ground your answer in it and mention key numbers/metrics.
+If an ACTIVE GENERATED REPORT or Retrieved Context is provided below, ground your answer in it and cite key numbers/metrics.
 
 Conversation History:
 {history_text}
 
-Retrieved Context:
+Context:
 {context_text}
 
 User Question: {request.message}"""
 
         response = report_generator.gemini_service.model.generate_content(prompt)
+        sources = [
+            {
+                "source": doc.get("source", ""),
+                "title": doc.get("metadata", {}).get("file_name") or doc.get("source", ""),
+                "url": doc.get("metadata", {}).get("url", ""),
+                "date": doc.get("date", ""),
+                "score": doc.get("score", 0),
+            }
+            for doc in documents
+        ]
+        if request.active_report and request.active_report.get("query"):
+            sources.insert(0, {
+                "source": f"Active Report: {request.active_report.get('query')}",
+                "title": request.active_report.get("query"),
+                "url": "",
+                "date": request.active_report.get("as_of_date", ""),
+            })
         return {
             "reply": response.text,
-            "sources": [
-                {"source": doc.get("source", ""), "score": doc.get("score", 0)}
-                for doc in documents
-            ],
+            "sources": sources,
         }
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Chat error: {str(e)}")
@@ -100,8 +132,9 @@ User Question: {request.message}"""
 @router.post("/generate-report", response_model=Dict[str, Any])
 async def generate_report(request: ReportRequest):
     """Generate a comprehensive research report based on a query"""
-    if not request.query or not request.query.strip():
-        raise HTTPException(status_code=422, detail="Research query cannot be empty.")
+    company_part = (request.query or "").split(" - ")[0].strip()
+    if not request.query or not request.query.strip() or not company_part:
+        raise HTTPException(status_code=422, detail="Company name cannot be empty.")
     if request.structured and request.sections is not None and len(request.sections) == 0:
         raise HTTPException(status_code=422, detail="Please select at least one report section.")
     try:
@@ -226,13 +259,11 @@ async def index_csv(
     doc_type: str = Form("structured_data")
 ):
     """Index documents from a CSV file"""
+    file_path = os.path.join(tempfile.gettempdir(), f"{uuid.uuid4()}_{os.path.basename(file.filename or 'upload.csv')}")
     try:
-        # Save uploaded file temporarily
-        file_path = os.path.join(tempfile.gettempdir(), file.filename)
         with open(file_path, "wb") as f:
             f.write(await file.read())
         
-        # Index documents
         doc_ids = await data_indexer.index_csv_file(
             file_path=file_path,
             text_column=text_column,
@@ -246,8 +277,13 @@ async def index_csv(
             "indexed_documents": len(doc_ids),
             "document_ids": doc_ids
         }
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Error indexing CSV file: {str(e)}")
+    except ValueError as ve:
+        raise HTTPException(status_code=400, detail=str(ve))
+    except Exception:
+        raise HTTPException(status_code=400, detail="Could not parse CSV file. Please check that it is a valid CSV and the column name matches.")
+    finally:
+        if os.path.exists(file_path):
+            os.remove(file_path)
 
 @router.post("/index-json", response_model=Dict[str, Any])
 async def index_json(
@@ -258,13 +294,11 @@ async def index_json(
     doc_type: str = Form("structured_data")
 ):
     """Index documents from a JSON file"""
+    file_path = os.path.join(tempfile.gettempdir(), f"{uuid.uuid4()}_{os.path.basename(file.filename or 'upload.json')}")
     try:
-        # Save uploaded file temporarily
-        file_path = os.path.join(tempfile.gettempdir(), file.filename)
         with open(file_path, "wb") as f:
             f.write(await file.read())
         
-        # Index documents
         doc_ids = await data_indexer.index_json_file(
             file_path=file_path,
             text_field=text_field,
@@ -278,8 +312,13 @@ async def index_json(
             "indexed_documents": len(doc_ids),
             "document_ids": doc_ids
         }
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Error indexing JSON file: {str(e)}")
+    except ValueError as ve:
+        raise HTTPException(status_code=400, detail=str(ve))
+    except Exception:
+        raise HTTPException(status_code=400, detail="Could not parse JSON file. Please check that it is valid JSON and the text field path exists.")
+    finally:
+        if os.path.exists(file_path):
+            os.remove(file_path)
 
 @router.post("/index-pdf", response_model=Dict[str, Any])
 async def index_pdf(
@@ -288,8 +327,8 @@ async def index_pdf(
     doc_type: str = Form("financial_report")
 ):
     """Index documents from a PDF file"""
+    file_path = os.path.join(tempfile.gettempdir(), f"{uuid.uuid4()}_{os.path.basename(file.filename or 'upload.pdf')}")
     try:
-        file_path = os.path.join(tempfile.gettempdir(), file.filename)
         with open(file_path, "wb") as f:
             f.write(await file.read())
 
@@ -304,8 +343,13 @@ async def index_pdf(
             "indexed_documents": len(doc_ids),
             "document_ids": doc_ids
         }
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Error indexing PDF file: {str(e)}")
+    except ValueError as ve:
+        raise HTTPException(status_code=400, detail=str(ve))
+    except Exception:
+        raise HTTPException(status_code=400, detail="Could not read PDF file. Please ensure it is a valid, unencrypted text-based PDF.")
+    finally:
+        if os.path.exists(file_path):
+            os.remove(file_path)
 
 # Financial data endpoints
 @router.post("/fetch-and-index-data", response_model=Dict[str, Any])

@@ -126,6 +126,8 @@ const StockComparison = () => {
 
   const handleCompare = async (e) => {
     e.preventDefault();
+    setComparisonData(null);
+    setError('');
     
     if (!stock1 || !stock2) {
       setError('Please select both stocks from the list');
@@ -141,8 +143,6 @@ const StockComparison = () => {
     }
     
     setLoading(true);
-    setError('');
-    setComparisonData(null);
   
     try {
       const [stock1Data, stock2Data] = await Promise.all([
@@ -171,29 +171,28 @@ const StockComparison = () => {
 
     const { stock1: data1, stock2: data2 } = comparisonData;
 
-    // Helper function to find the matching company entry (avoiding competitor[0] mismatch)
-    const findSelfPeer = (data) => {
-      const peers = data.raw_data?.companyProfile?.peerCompanyList || [];
-      const name = (data.raw_data?.companyName || '').toLowerCase();
-      return peers.find(p =>
-        (p.companyName || '').toLowerCase() === name ||
-        (name && (p.companyName || '').toLowerCase().includes(name.split(' ')[0]))
-      ) || null;
-    };
-
+    // Helper function to read own-company fundamentals (never fall back to competitor[0])
     const getMarketCap = (data) => {
-      const selfPeer = findSelfPeer(data);
-      const marketCap = selfPeer?.marketCap;
-      if (!marketCap) return 'N/A';
-      return typeof marketCap === 'string'
-        ? parseFloat(marketCap.replace(/[^\d.]/g, ''))
-        : parseFloat(marketCap);
+      const raw = data.raw_data || {};
+      const mc =
+        raw.stockDetailsReusableData?.marketCap ||
+        raw.keyMetrics?.marketCap ||
+        raw.marketCap;
+      if (!mc) return null;
+      const val = typeof mc === 'string' ? parseFloat(mc.replace(/[^\d.]/g, '')) : parseFloat(mc);
+      return Number.isNaN(val) ? null : val;
     };
 
     const getPERatio = (data) => {
-      const selfPeer = findSelfPeer(data);
-      const pe = selfPeer?.priceToEarningsValueRatio;
-      return pe ? parseFloat(pe) : 'N/A';
+      const raw = data.raw_data || {};
+      const pe =
+        raw.stockDetailsReusableData?.pE ||
+        raw.stockDetailsReusableData?.priceToEarningsValueRatio ||
+        raw.keyMetrics?.peRatio ||
+        raw.peRatio;
+      if (!pe) return null;
+      const val = parseFloat(pe);
+      return Number.isNaN(val) ? null : val;
     };
 
     return (
@@ -208,9 +207,9 @@ const StockComparison = () => {
             
             <ComparisonSection>
               <h3>Stock Performance</h3>
-              <p>Current Price: ₹{data1.raw_data?.currentPrice?.NSE || data1.raw_data?.currentPrice?.BSE}</p>
-              <p>Market Cap: ₹{getMarketCap(data1)}Cr</p>
-              <p>P/E Ratio: {getPERatio(data1)}</p>
+              <p>Current Price: ₹{data1.raw_data?.currentPrice?.NSE || data1.raw_data?.currentPrice?.BSE || 'N/A'}</p>
+              <p>Market Cap: {getMarketCap(data1) !== null ? `₹${getMarketCap(data1).toLocaleString('en-IN')} Cr` : 'N/A'}</p>
+              <p>P/E Ratio: {getPERatio(data1) !== null ? getPERatio(data1) : 'N/A'}</p>
             </ComparisonSection>
 
             <ComparisonSection>
@@ -237,9 +236,9 @@ const StockComparison = () => {
             
             <ComparisonSection>
               <h3>Stock Performance</h3>
-              <p>Current Price: ₹{data2.raw_data?.currentPrice?.NSE || data2.raw_data?.currentPrice?.BSE}</p>
-              <p>Market Cap: ₹{getMarketCap(data2)}Cr</p>
-              <p>P/E Ratio: {getPERatio(data2)}</p>
+              <p>Current Price: ₹{data2.raw_data?.currentPrice?.NSE || data2.raw_data?.currentPrice?.BSE || 'N/A'}</p>
+              <p>Market Cap: {getMarketCap(data2) !== null ? `₹${getMarketCap(data2).toLocaleString('en-IN')} Cr` : 'N/A'}</p>
+              <p>P/E Ratio: {getPERatio(data2) !== null ? getPERatio(data2) : 'N/A'}</p>
             </ComparisonSection>
 
             <ComparisonSection>
@@ -259,28 +258,18 @@ const StockComparison = () => {
         </ComparisonContainer>
 
         <ChartSection>
-          <h3>Performance Comparison</h3>
+          <h3>Share Price Comparison (₹)</h3>
           <Bar
             data={{
-              labels: ['Current Price', 'Market Cap', 'P/E Ratio'],
+              labels: [data1.raw_data?.companyName || stock1, data2.raw_data?.companyName || stock2],
               datasets: [
                 {
-                  label: data1.raw_data?.companyName,
+                  label: 'NSE/BSE Price (₹)',
                   data: [
-                    data1.raw_data?.currentPrice?.NSE || data1.raw_data?.currentPrice?.BSE,
-                    getMarketCap(data1),
-                    getPERatio(data1)
+                    parseFloat(data1.raw_data?.currentPrice?.NSE || data1.raw_data?.currentPrice?.BSE || 0),
+                    parseFloat(data2.raw_data?.currentPrice?.NSE || data2.raw_data?.currentPrice?.BSE || 0),
                   ],
-                  backgroundColor: 'rgba(75, 192, 192, 0.6)'
-                },
-                {
-                  label: data2.raw_data?.companyName,
-                  data: [
-                    data2.raw_data?.currentPrice?.NSE || data2.raw_data?.currentPrice?.BSE,
-                    getMarketCap(data2),
-                    getPERatio(data2)
-                  ],
-                  backgroundColor: 'rgba(153, 102, 255, 0.6)'
+                  backgroundColor: ['rgba(0, 102, 235, 0.7)', 'rgba(59, 130, 246, 0.7)']
                 }
               ]
             }}
@@ -289,20 +278,6 @@ const StockComparison = () => {
               scales: {
                 y: {
                   beginAtZero: true
-                }
-              },
-              plugins: {
-                tooltip: {
-                  callbacks: {
-                    label: (context) => {
-                      const label = context.dataset.label || '';
-                      const value = context.parsed.y;
-                      const idx = context.dataIndex;
-                      if (idx === 0) return `${label}: ₹${value}`;
-                      if (idx === 1) return `${label}: ₹${value}Cr`;
-                      return `${label}: ${value}`;
-                    }
-                  }
                 }
               }
             }}
