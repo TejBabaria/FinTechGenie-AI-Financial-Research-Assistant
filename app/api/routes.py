@@ -191,7 +191,9 @@ async def chat_with_rag(request: ChatRequest):
         documents = []
         try:
             documents = await report_generator.retrieval_service.retrieve_relevant_documents(
-                request.message, top_k=request.top_k
+                request.message,
+                top_k=request.top_k,
+                company=canonical_report.get("query") if canonical_report else None,
             )
         except Exception:
             documents = []

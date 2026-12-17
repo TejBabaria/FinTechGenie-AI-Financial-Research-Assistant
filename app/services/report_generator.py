@@ -35,7 +35,7 @@ class ReportGenerator:
         company_token = company_term.split()[0].lower() if company_term else ""
         documents = []
         try:
-            raw_docs = await self.retrieval_service.retrieve_relevant_documents(query, top_k)
+            raw_docs = await self.retrieval_service.retrieve_relevant_documents(query, top_k, company=company_term)
             for d in raw_docs:
                 text_lower = (d.get("text") or "").lower()
                 src_lower = (d.get("source") or "").lower()
