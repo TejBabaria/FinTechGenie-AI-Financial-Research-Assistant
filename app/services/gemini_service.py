@@ -1,3 +1,5 @@
+import json
+import re
 import google.generativeai as genai
 from app.core.config import settings
 from typing import List, Dict, Any, Optional
@@ -103,3 +105,70 @@ class GeminiService:
             report[section] = response.text
             
         return report
+
+    async def generate_quick_summary(
+        self,
+        query: str,
+        content: Any,
+        report_type: str = "general",
+        as_of_date: str = "",
+    ) -> List[Dict[str, str]]:
+        """
+        Generate 4-6 concise bullets strictly from the completed report content.
+        Never introduces new facts, figures, or ratings.
+        """
+        if isinstance(content, dict):
+            section_names = list(content.keys())
+            report_text = "\n\n".join([f"### {sec}\n{body}" for sec, body in content.items()])
+        else:
+            section_names = []
+            report_text = str(content or "")
+
+        sections_hint = f"Available section names: {', '.join(section_names)}" if section_names else "Unstructured report (no section headings)."
+        prompt = f"""You are summarizing an already-completed financial research report for "{query}" (Report Type: {report_type}, Date: {as_of_date or 'as stated in report'}).
+
+STRICT RULES:
+1. Use ONLY facts, numbers, dates, units, and qualifications already present in the report below.
+2. Do NOT introduce any new figures, facts, ratings, or recommendations.
+3. Preserve dates, currency/units, uncertainty, and regulatory approval vs. deal completion status.
+4. Provide 3 to 6 concise bullets (cover main takeaway, key financials, recent developments, major risk, and outlook ONLY if present in the report—do not pad short reports).
+5. Return ONLY a valid JSON array of objects with keys: "title", "detail", "section" (where "section" is the exact matching section name from the list below, or "" if none).
+
+{sections_hint}
+
+COMPLETED REPORT:
+{report_text}"""
+
+        response = self.model.generate_content(prompt)
+        raw_text = (response.text or "").strip()
+
+        # Strip optional markdown code fences
+        cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw_text, flags=re.IGNORECASE | re.DOTALL).strip()
+        try:
+            parsed = json.loads(cleaned)
+            if isinstance(parsed, list) and len(parsed) > 0:
+                bullets = []
+                for item in parsed[:6]:
+                    if isinstance(item, dict) and (item.get("detail") or item.get("title")):
+                        sec = str(item.get("section") or "").strip()
+                        if section_names and sec not in section_names:
+                            sec = ""
+                        bullets.append({
+                            "title": str(item.get("title") or "").strip(),
+                            "detail": str(item.get("detail") or "").strip(),
+                            "section": sec,
+                        })
+                if bullets:
+                    return bullets
+        except Exception:
+            pass
+
+        # Fallback: parse line bullets if model returned plain text
+        fallback_bullets = []
+        for line in raw_text.splitlines():
+            line_clean = re.sub(r"^[-*•\d.)\s]+", "", line).strip()
+            if line_clean:
+                fallback_bullets.append({"title": "", "detail": line_clean, "section": ""})
+        if not fallback_bullets:
+            raise ValueError("Summary generation returned empty output.")
+        return fallback_bullets[:6]

@@ -99,6 +99,17 @@ export const deleteReport = async (id) => {
   }
 };
 
+export const generateReportSummary = async (id, retry = false) => {
+  try {
+    const response = await api.post(`/reports/${id}/summary`, null, {
+      params: { retry }
+    });
+    return response.data;
+  } catch (error) {
+    throw error;
+  }
+};
+
 // News API
 // Update the News API function to use the correct endpoint
 // Update the fetchNews function to include required parameters

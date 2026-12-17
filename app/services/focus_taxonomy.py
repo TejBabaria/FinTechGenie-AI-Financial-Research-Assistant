@@ -12,7 +12,7 @@ FOCUS_CATALOG: Dict[str, Dict[str, str]] = {
     "lending": {"id": "lending", "label": "Lending & Credit Growth"},
     "asset_management": {"id": "asset_management", "label": "Asset Management & Wealth"},
     "payments": {"id": "payments", "label": "Digital Payments & Banking"},
-    "insurance": {"id": "insurance", "label": "Insurance & Underwriting"},
+    "insurance": {"id": "insurance", "label": "Insurance Business"},
     "regulatory": {"id": "regulatory", "label": "Regulatory Developments"},
     # Automobile / Manufacturing
     "vehicle_demand": {"id": "vehicle_demand", "label": "Vehicle Demand & Volume Trends"},

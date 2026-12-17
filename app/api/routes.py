@@ -13,6 +13,7 @@ from app.services.focus_taxonomy import (
 from app.data.indexing import DataIndexer
 from app.data.data_fetcher import FinancialDataFetcher
 from datetime import datetime
+import asyncio
 import os
 import json
 import sqlite3
@@ -23,6 +24,12 @@ from dotenv import load_dotenv
 from app.core.config import settings
 
 DB_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), "vittsaar.db")
+_summary_locks: Dict[int, asyncio.Lock] = {}
+
+def _get_summary_lock(report_id: int) -> asyncio.Lock:
+    if report_id not in _summary_locks:
+        _summary_locks[report_id] = asyncio.Lock()
+    return _summary_locks[report_id]
 
 def _init_reports_db():
     with sqlite3.connect(DB_PATH) as conn:
@@ -37,6 +44,18 @@ def _init_reports_db():
                 created_at TEXT NOT NULL
             )
         """)
+        existing_cols = {
+            row[1] for row in conn.execute("PRAGMA table_info(generated_reports)").fetchall()
+        }
+        migrations = {
+            "summary": "ALTER TABLE generated_reports ADD COLUMN summary TEXT",
+            "summary_status": "ALTER TABLE generated_reports ADD COLUMN summary_status TEXT NOT NULL DEFAULT 'pending'",
+            "summary_error": "ALTER TABLE generated_reports ADD COLUMN summary_error TEXT",
+            "summary_updated_at": "ALTER TABLE generated_reports ADD COLUMN summary_updated_at TEXT",
+        }
+        for col, stmt in migrations.items():
+            if col not in existing_cols:
+                conn.execute(stmt)
 
 _init_reports_db()
 
@@ -265,6 +284,124 @@ async def get_approved_sections():
         "defaults_by_type": DEFAULT_SECTIONS_BY_TYPE,
     }
 
+def _validate_report_content(content_val: Any, structured: bool, expected_sections: Optional[List[str]] = None):
+    if structured:
+        if not isinstance(content_val, dict) or len(content_val) == 0:
+            raise HTTPException(status_code=502, detail="Report generation produced empty output. Please retry.")
+        empty_secs = [sec for sec, body in content_val.items() if not isinstance(body, str) or not body.strip()]
+        if empty_secs:
+            raise HTTPException(
+                status_code=502,
+                detail=f"Report generation failed to populate section(s): {', '.join(empty_secs)}. Please retry.",
+            )
+        if expected_sections:
+            missing = [s for s in expected_sections if s not in content_val]
+            if missing:
+                raise HTTPException(
+                    status_code=502,
+                    detail=f"Report generation omitted requested section(s): {', '.join(missing)}. Please retry.",
+                )
+    else:
+        if not isinstance(content_val, str) or not content_val.strip():
+            raise HTTPException(status_code=502, detail="Report generation produced empty output. Please retry.")
+
+def _row_to_report_dict(r: sqlite3.Row) -> Dict[str, Any]:
+    raw_summary = r["summary"] if "summary" in r.keys() else None
+    parsed_summary = None
+    if raw_summary:
+        try:
+            parsed_summary = json.loads(raw_summary)
+        except Exception:
+            parsed_summary = None
+    return {
+        "id": r["id"],
+        "query": r["query"],
+        "report_type": r["report_type"],
+        "structured": bool(r["structured"]),
+        "content": json.loads(r["content"]),
+        "sources": json.loads(r["sources"]),
+        "created_at": r["created_at"],
+        "summary": parsed_summary,
+        "summary_status": r["summary_status"] if "summary_status" in r.keys() and r["summary_status"] else ("ready" if parsed_summary else "pending"),
+        "summary_error": r["summary_error"] if "summary_error" in r.keys() else None,
+    }
+
+async def _generate_and_persist_summary(report_id: int, force_retry: bool = False) -> Dict[str, Any]:
+    lock = _get_summary_lock(report_id)
+    async with lock:
+        with sqlite3.connect(DB_PATH) as conn:
+            conn.row_factory = sqlite3.Row
+            r = conn.execute(
+                "SELECT id, query, report_type, structured, content, sources, created_at, summary, summary_status, summary_error, summary_updated_at FROM generated_reports WHERE id = ?",
+                (report_id,),
+            ).fetchone()
+        if not r:
+            raise HTTPException(status_code=404, detail="Report not found")
+
+        existing_summary = json.loads(r["summary"]) if r["summary"] else None
+        if r["summary_status"] == "ready" and existing_summary:
+            return {
+                "id": report_id,
+                "summary": existing_summary,
+                "summary_status": "ready",
+                "summary_error": None,
+            }
+
+        if r["summary_status"] == "generating" and r["summary_updated_at"] and not force_retry:
+            try:
+                elapsed = (datetime.utcnow() - datetime.fromisoformat(r["summary_updated_at"])).total_seconds()
+                if elapsed < 120 and existing_summary:
+                    return {
+                        "id": report_id,
+                        "summary": existing_summary,
+                        "summary_status": "ready",
+                        "summary_error": None,
+                    }
+            except Exception:
+                pass
+
+        now_iso = datetime.utcnow().isoformat()
+        with sqlite3.connect(DB_PATH) as conn:
+            conn.execute(
+                "UPDATE generated_reports SET summary_status = 'generating', summary_error = NULL, summary_updated_at = ? WHERE id = ?",
+                (now_iso, report_id),
+            )
+
+        content_val = json.loads(r["content"])
+        try:
+            bullets = await report_generator.gemini_service.generate_quick_summary(
+                query=r["query"],
+                content=content_val,
+                report_type=r["report_type"],
+                as_of_date=r["created_at"][:10] if r["created_at"] else "",
+            )
+            done_iso = datetime.utcnow().isoformat()
+            with sqlite3.connect(DB_PATH) as conn:
+                conn.execute(
+                    "UPDATE generated_reports SET summary = ?, summary_status = 'ready', summary_error = NULL, summary_updated_at = ? WHERE id = ?",
+                    (json.dumps(bullets), done_iso, report_id),
+                )
+            return {
+                "id": report_id,
+                "summary": bullets,
+                "summary_status": "ready",
+                "summary_error": None,
+            }
+        except Exception as exc:
+            err_msg = str(exc) or "Summary generation failed."
+            fail_iso = datetime.utcnow().isoformat()
+            with sqlite3.connect(DB_PATH) as conn:
+                conn.execute(
+                    "UPDATE generated_reports SET summary_status = 'failed', summary_error = ?, summary_updated_at = ? WHERE id = ?",
+                    (err_msg, fail_iso, report_id),
+                )
+            return {
+                "id": report_id,
+                "summary": None,
+                "summary_status": "failed",
+                "summary_error": err_msg,
+            }
+
 # Report generation endpoint
 @router.post("/generate-report", response_model=Dict[str, Any])
 async def generate_report(request: ReportRequest):
@@ -312,13 +449,12 @@ async def generate_report(request: ReportRequest):
             top_k=request.top_k
         )
         content_val = report.get("content")
-        if not content_val or (isinstance(content_val, dict) and len(content_val) == 0):
-            raise HTTPException(status_code=502, detail="Report generation produced empty output. Please retry.")
+        _validate_report_content(content_val, request.structured, section_labels)
 
         created_at = datetime.utcnow().isoformat()
         with sqlite3.connect(DB_PATH) as conn:
             cursor = conn.execute(
-                "INSERT INTO generated_reports (query, report_type, structured, content, sources, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+                "INSERT INTO generated_reports (query, report_type, structured, content, sources, created_at, summary_status, summary_updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     report.get("query", effective_query),
                     report.get("report_type", request.report_type),
@@ -326,17 +462,32 @@ async def generate_report(request: ReportRequest):
                     json.dumps(content_val),
                     json.dumps(report.get("sources", [])),
                     created_at,
+                    "pending",
+                    created_at,
                 )
             )
-            report["id"] = cursor.lastrowid
-            report["created_at"] = created_at
-            report["focus"] = selected_focus
-            report["industry"] = profile.get("industry", "")
-            if section_ids is not None:
-                report["section_ids"] = section_ids
+            report_id = cursor.lastrowid
+
+        summary_res = await _generate_and_persist_summary(report_id)
+        report["id"] = report_id
+        report["created_at"] = created_at
+        report["focus"] = selected_focus
+        report["industry"] = profile.get("industry", "")
+        report["summary"] = summary_res["summary"]
+        report["summary_status"] = summary_res["summary_status"]
+        report["summary_error"] = summary_res["summary_error"]
+        if section_ids is not None:
+            report["section_ids"] = section_ids
         return report
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Error generating report: {str(e)}")
+
+@router.post("/reports/{report_id}/summary", response_model=Dict[str, Any])
+async def create_or_get_report_summary(report_id: int, retry: bool = False):
+    """Generate once on demand for older reports (or retry failed summary) and persist"""
+    return await _generate_and_persist_summary(report_id, force_retry=retry)
 
 @router.get("/reports", response_model=List[Dict[str, Any]])
 async def list_reports(query: Optional[str] = None):
@@ -346,25 +497,14 @@ async def list_reports(query: Optional[str] = None):
             conn.row_factory = sqlite3.Row
             if query:
                 rows = conn.execute(
-                    "SELECT id, query, report_type, structured, content, sources, created_at FROM generated_reports WHERE query LIKE ? ORDER BY id DESC LIMIT 20",
+                    "SELECT id, query, report_type, structured, content, sources, created_at, summary, summary_status, summary_error FROM generated_reports WHERE query LIKE ? ORDER BY id DESC LIMIT 20",
                     (f"%{query}%",)
                 ).fetchall()
             else:
                 rows = conn.execute(
-                    "SELECT id, query, report_type, structured, content, sources, created_at FROM generated_reports ORDER BY id DESC LIMIT 20"
+                    "SELECT id, query, report_type, structured, content, sources, created_at, summary, summary_status, summary_error FROM generated_reports ORDER BY id DESC LIMIT 20"
                 ).fetchall()
-        return [
-            {
-                "id": r["id"],
-                "query": r["query"],
-                "report_type": r["report_type"],
-                "structured": bool(r["structured"]),
-                "content": json.loads(r["content"]),
-                "sources": json.loads(r["sources"]),
-                "created_at": r["created_at"],
-            }
-            for r in rows
-        ]
+        return [_row_to_report_dict(r) for r in rows]
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Error fetching reports: {str(e)}")
 
@@ -375,20 +515,12 @@ async def get_report(report_id: int):
         with sqlite3.connect(DB_PATH) as conn:
             conn.row_factory = sqlite3.Row
             r = conn.execute(
-                "SELECT id, query, report_type, structured, content, sources, created_at FROM generated_reports WHERE id = ?",
+                "SELECT id, query, report_type, structured, content, sources, created_at, summary, summary_status, summary_error FROM generated_reports WHERE id = ?",
                 (report_id,)
             ).fetchone()
         if not r:
             raise HTTPException(status_code=404, detail="Report not found")
-        return {
-            "id": r["id"],
-            "query": r["query"],
-            "report_type": r["report_type"],
-            "structured": bool(r["structured"]),
-            "content": json.loads(r["content"]),
-            "sources": json.loads(r["sources"]),
-            "created_at": r["created_at"],
-        }
+        return _row_to_report_dict(r)
     except HTTPException:
         raise
     except Exception as e:

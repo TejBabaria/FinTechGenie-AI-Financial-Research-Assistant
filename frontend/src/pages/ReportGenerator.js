@@ -1,8 +1,8 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import styled from 'styled-components';
-import { generateReport, getReports, deleteReport, resolveCompany } from '../services/api';
+import { generateReport, getReports, deleteReport, resolveCompany, generateReportSummary } from '../services/api';
 import axios from 'axios';
-import { FiFileText, FiLoader, FiAlertCircle, FiDownload, FiClock, FiTrash2, FiEye } from 'react-icons/fi';
+import { FiFileText, FiLoader, FiAlertCircle, FiDownload, FiClock, FiTrash2, FiEye, FiZap, FiRefreshCw } from 'react-icons/fi';
 import Card from '../components/Card';
 import Button from '../components/Button';
 import ReactMarkdown from 'react-markdown';
@@ -208,10 +208,51 @@ const ErrorMessage = styled.div`
 `;
 
 const ReportCard = styled(Card)`
+  min-width: 0;
   width: 100%;
   padding: 2rem;
   border-radius: 16px;
   border: 1px solid ${props => props.theme.colors.border};
+`;
+
+const ReportViewerGrid = styled.div`
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
+  gap: 1.5rem;
+  align-items: start;
+
+  @media (max-width: 960px) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+`;
+
+const SummaryCard = styled(Card)`
+  min-width: 0;
+  width: 100%;
+  padding: 1.5rem;
+  border-radius: 16px;
+  border: 1px solid ${props => props.theme.colors.border};
+  position: sticky;
+  top: 84px;
+
+  @media (max-width: 960px) {
+    position: static;
+    order: -1;
+  }
+`;
+
+const SummaryBullet = styled.li`
+  margin-bottom: 0.85rem;
+  padding-bottom: 0.75rem;
+  border-bottom: 1px solid ${props => props.theme.colors.border};
+  font-size: 0.9rem;
+  line-height: 1.55;
+
+  &:last-child {
+    margin-bottom: 0;
+    padding-bottom: 0;
+    border-bottom: none;
+  }
 `;
 
 const ReportHeader = styled.div`
@@ -344,6 +385,11 @@ const ReportGenerator = () => {
   const [showHistory, setShowHistory] = useState(false);
   const [history, setHistory] = useState([]);
   const [historyLoading, setHistoryLoading] = useState(false);
+  const [summaryLoading, setSummaryLoading] = useState(false);
+  const summaryRequestedRef = useRef(new Set());
+
+  const toSectionSlug = (name) =>
+    String(name || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 
   const loadHistory = async () => {
     setHistoryLoading(true);
@@ -371,6 +417,45 @@ const ReportGenerator = () => {
     } catch {
       // ignore storage quota errors
     }
+  }, [report]);
+
+  const requestSummaryForReport = async (targetReport, retry = false) => {
+    if (!targetReport?.id) return;
+    setSummaryLoading(true);
+    try {
+      const res = await generateReportSummary(targetReport.id, retry);
+      setReport(prev => (prev && prev.id === targetReport.id ? {
+        ...prev,
+        summary: res.summary,
+        summary_status: res.summary_status,
+        summary_error: res.summary_error,
+      } : prev));
+      setHistory(prev => prev.map(item => (item.id === targetReport.id ? {
+        ...item,
+        summary: res.summary,
+        summary_status: res.summary_status,
+        summary_error: res.summary_error,
+      } : item)));
+    } catch (err) {
+      setReport(prev => (prev && prev.id === targetReport.id ? {
+        ...prev,
+        summary_status: 'failed',
+        summary_error: err.response?.data?.detail || 'Failed to generate Quick Summary.',
+      } : prev));
+    } finally {
+      setSummaryLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!report?.id) return;
+    const hasSavedSummary = Array.isArray(report.summary) && report.summary.length > 0;
+    if (hasSavedSummary || report.summary_status === 'ready' || report.summary_status === 'failed') {
+      return;
+    }
+    if (summaryRequestedRef.current.has(report.id)) return;
+    summaryRequestedRef.current.add(report.id);
+    requestSummaryForReport(report, false);
   }, [report]);
 
   const handleDownloadPdf = () => {
@@ -534,7 +619,7 @@ const ReportGenerator = () => {
     
     if (isStructured) {
       return Object.entries(report.content).map(([section, content]) => (
-        <div key={section}>
+        <div key={section} id={`section-${toSectionSlug(section)}`} style={{ scrollMarginTop: '90px' }}>
           <h2>{section}</h2>
           <ReactMarkdown>{content}</ReactMarkdown>
         </div>
@@ -784,59 +869,113 @@ const ReportGenerator = () => {
         )}
         
         {report && (
-          <ReportCard>
-            <ReportHeader>
-              <ReportTitle>{report.query || activeQuery}</ReportTitle>
-              <ReportType>Report Type: {(report.report_type || reportType).replace('_', ' ').replace(/\b\w/g, l => l.toUpperCase())}</ReportType>
-              <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap', marginTop: '0.75rem' }}>
-                <Button type="button" onClick={handleDownloadPdf} size="small">
-                  <FiDownload style={{ marginRight: '0.4rem' }} />
-                  Download PDF
-                </Button>
-                <Button type="button" onClick={() => setReport(null)} variant="outline" size="small">
-                  Generate New Report
-                </Button>
-              </div>
-            </ReportHeader>
-            
-            <ReportContent>
-              {renderReportContent()}
-            </ReportContent>
-            
-            {report.sources && report.sources.length > 0 && (
-              <SourcesSection>
-                <h3>Sources &amp; Citations</h3>
-                <SourcesList>
-                  {report.sources.map((source, index) => (
-                    <SourceItem key={source.id || index}>
-                      <div>
-                        <strong>{source.title || source.source}</strong>
-                        <div style={{ fontSize: '0.85rem', opacity: 0.75 }}>
-                          {source.source}
-                          {source.date ? ` • ${source.date}` : ''}
-                          {source.url && (
-                            <>
-                              {' • '}
-                              <a href={source.url} target="_blank" rel="noopener noreferrer">
-                                Open link
-                              </a>
-                            </>
-                          )}
+          <ReportViewerGrid>
+            <ReportCard>
+              <ReportHeader>
+                <ReportTitle>{report.query || activeQuery}</ReportTitle>
+                <ReportType>
+                  Report Type: {(report.report_type || reportType).replace('_', ' ').replace(/\b\w/g, l => l.toUpperCase())}
+                  {report.as_of_date ? ` • As of ${report.as_of_date}` : ''}
+                </ReportType>
+                <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap', marginTop: '0.75rem' }}>
+                  <Button type="button" onClick={handleDownloadPdf} size="small">
+                    <FiDownload style={{ marginRight: '0.4rem' }} />
+                    Download PDF
+                  </Button>
+                  <Button type="button" onClick={() => setReport(null)} variant="outline" size="small">
+                    Generate New Report
+                  </Button>
+                </div>
+              </ReportHeader>
+              
+              <ReportContent>
+                {renderReportContent()}
+              </ReportContent>
+              
+              {report.sources && report.sources.length > 0 && (
+                <SourcesSection>
+                  <h3>Sources &amp; Citations</h3>
+                  <SourcesList>
+                    {report.sources.map((source, index) => (
+                      <SourceItem key={source.id || index}>
+                        <div>
+                          <strong>{source.title || source.source}</strong>
+                          <div style={{ fontSize: '0.85rem', opacity: 0.75 }}>
+                            {source.source}
+                            {source.date ? ` • ${source.date}` : ''}
+                            {source.url && (
+                              <>
+                                {' • '}
+                                <a href={source.url} target="_blank" rel="noopener noreferrer">
+                                  Open link
+                                </a>
+                              </>
+                            )}
+                          </div>
                         </div>
-                      </div>
-                      <SourceScore>
-                        {source.source_type === 'indexed' && typeof source.relevance_score === 'number'
-                          ? `Relevance: ${Math.round(source.relevance_score * 100)}%`
-                          : source.source_type === 'live_market'
-                          ? 'Live Market'
-                          : 'Live News'}
-                      </SourceScore>
-                    </SourceItem>
+                        <SourceScore>
+                          {source.source_type === 'indexed' && typeof source.relevance_score === 'number'
+                            ? `Relevance: ${Math.round(source.relevance_score * 100)}%`
+                            : source.source_type === 'live_market'
+                            ? 'Live Market'
+                            : 'Live News'}
+                        </SourceScore>
+                      </SourceItem>
+                    ))}
+                  </SourcesList>
+                </SourcesSection>
+              )}
+            </ReportCard>
+
+            <SummaryCard aria-label="Quick Summary">
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.75rem' }}>
+                <FiZap size={17} color="#3B82F6" />
+                <h3 style={{ margin: 0, fontSize: '1.05rem' }}>Quick Summary</h3>
+              </div>
+              {summaryLoading || report.summary_status === 'generating' || (report.summary_status === 'pending' && !report.summary) ? (
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', opacity: 0.8, fontSize: '0.9rem' }}>
+                  <FiLoader style={{ animation: 'spin 1s linear infinite' }} />
+                  <span>Summarizing completed report...</span>
+                </div>
+              ) : report.summary_status === 'failed' ? (
+                <div style={{ fontSize: '0.88rem' }}>
+                  <p style={{ color: '#F87171', marginBottom: '0.75rem' }}>
+                    {report.summary_error || 'Quick Summary could not be generated.'}
+                  </p>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="small"
+                    onClick={() => requestSummaryForReport(report, true)}
+                  >
+                    <FiRefreshCw style={{ marginRight: '0.4rem' }} />
+                    Retry Summary
+                  </Button>
+                </div>
+              ) : Array.isArray(report.summary) && report.summary.length > 0 ? (
+                <ul style={{ listStyle: 'none', padding: 0, margin: 0 }}>
+                  {report.summary.map((item, idx) => (
+                    <SummaryBullet key={idx}>
+                      {item.title && <strong style={{ display: 'block', marginBottom: '0.2rem' }}>{item.title}</strong>}
+                      <span>{item.detail}</span>
+                      {item.section && (
+                        <div style={{ marginTop: '0.25rem' }}>
+                          <a
+                            href={`#section-${toSectionSlug(item.section)}`}
+                            style={{ fontSize: '0.78rem', fontWeight: 500 }}
+                          >
+                            Jump to {item.section} →
+                          </a>
+                        </div>
+                      )}
+                    </SummaryBullet>
                   ))}
-                </SourcesList>
-              </SourcesSection>
-            )}
-          </ReportCard>
+                </ul>
+              ) : (
+                <p style={{ opacity: 0.7, fontSize: '0.88rem', margin: 0 }}>No summary available.</p>
+              )}
+            </SummaryCard>
+          </ReportViewerGrid>
         )}
       </div>
     </PageContainer>
