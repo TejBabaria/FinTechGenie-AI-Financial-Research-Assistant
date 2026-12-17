@@ -127,12 +127,65 @@ class ChatRequest(BaseModel):
     message: str
     history: Optional[List[Dict[str, str]]] = None
     active_report: Optional[Dict[str, Any]] = None
+    report_id: Optional[int] = None
     top_k: Optional[int] = 5
+
+
+def _load_saved_report(report_id: int) -> Dict[str, Any]:
+    with sqlite3.connect(DB_PATH) as conn:
+        conn.row_factory = sqlite3.Row
+        r = conn.execute(
+            "SELECT id, query, report_type, structured, content, sources, created_at, summary, summary_status, summary_error FROM generated_reports WHERE id = ?",
+            (report_id,),
+        ).fetchone()
+    if not r:
+        raise HTTPException(status_code=404, detail="Report not found")
+    return _row_to_report_dict(r)
+
+
+def _normalize_report_sources(raw_sources: Any) -> List[Dict[str, Any]]:
+    normalized: List[Dict[str, Any]] = []
+    seen = set()
+    if not isinstance(raw_sources, list):
+        return normalized
+    for item in raw_sources:
+        if isinstance(item, dict):
+            src = str(item.get("source") or item.get("source_type") or "Report Source").strip()
+            title = str(item.get("title") or src).strip()
+            url = str(item.get("url") or "").strip()
+            date = str(item.get("date") or item.get("published_at") or "").strip()
+        elif isinstance(item, str) and item.strip():
+            src = item.strip()
+            title = src
+            url = ""
+            date = ""
+        else:
+            continue
+        dedupe_key = (url.lower(), title.lower())
+        if dedupe_key in seen:
+            continue
+        seen.add(dedupe_key)
+        normalized.append({"source": src, "title": title, "url": url, "date": date})
+    return normalized
+
 
 @router.post("/chat", response_model=Dict[str, Any])
 async def chat_with_rag(request: ChatRequest):
-    """Conversational RAG chat using active report, Pinecone retrieval, live data, and Gemini"""
+    """Conversational RAG chat using saved/active report, Pinecone retrieval, and Gemini"""
     try:
+        canonical_report: Optional[Dict[str, Any]] = None
+        if request.report_id is not None:
+            canonical_report = _load_saved_report(request.report_id)
+        elif request.active_report:
+            raw_id = request.active_report.get("id")
+            if isinstance(raw_id, int):
+                try:
+                    canonical_report = _load_saved_report(raw_id)
+                except HTTPException:
+                    canonical_report = request.active_report
+            else:
+                canonical_report = request.active_report
+
         documents = []
         try:
             documents = await report_generator.retrieval_service.retrieve_relevant_documents(
@@ -142,17 +195,42 @@ async def chat_with_rag(request: ChatRequest):
             documents = []
 
         context_parts = [
-            f"[{doc.get('source', 'Uploaded Doc')}]: {doc.get('text', '')}" for doc in documents
+            f"[RETRIEVED EVIDENCE - {doc.get('source', 'Uploaded Doc')} (date: {doc.get('date', 'unknown')})]: {doc.get('text', '')}"
+            for doc in documents
         ]
 
-        if request.active_report:
-            ar_query = request.active_report.get("query", "")
-            ar_content = request.active_report.get("content", "")
+        report_sources: List[Dict[str, Any]] = []
+        active_company_label = ""
+        if canonical_report:
+            ar_query = canonical_report.get("query", "")
+            active_company_label = ar_query
+            ar_type = canonical_report.get("report_type", "general")
+            ar_date = (canonical_report.get("created_at") or canonical_report.get("as_of_date") or "")[:10]
+            ar_content = canonical_report.get("content", "")
             if isinstance(ar_content, dict):
                 ar_text = "\n".join([f"## {k}\n{v}" for k, v in ar_content.items()])
             else:
                 ar_text = str(ar_content)
-            context_parts.insert(0, f"[ACTIVE GENERATED REPORT: {ar_query}]\n{ar_text[:12000]}")
+
+            report_sources = _normalize_report_sources(canonical_report.get("sources"))
+            if report_sources:
+                src_lines = "\n".join(
+                    [
+                        f"- {s['title']} ({s['source']})"
+                        + (f" [Date: {s['date']}]" if s["date"] else "")
+                        + (f" URL: {s['url']}" if s["url"] else "")
+                        for s in report_sources
+                    ]
+                )
+                sources_block = f"\n\n[ACTIVE REPORT SOURCES & DATES]\n{src_lines}"
+            else:
+                sources_block = ""
+
+            context_parts.insert(
+                0,
+                f"[ACTIVE GENERATED REPORT: {ar_query} | Type: {ar_type} | As of: {ar_date or 'unspecified'}]\n"
+                f"{ar_text[:12000]}{sources_block}",
+            )
 
         context_text = "\n\n".join(context_parts)
         history_text = ""
@@ -160,9 +238,22 @@ async def chat_with_rag(request: ChatRequest):
             history_text = "\n".join(
                 [f"{m.get('role', 'user').upper()}: {m.get('content', '')}" for m in request.history[-10:]]
             )
+
+        active_scope_rule = (
+            f'AUTHORITATIVE REPORT SCOPE: The currently selected report is "{active_company_label}". '
+            "Ground your answer strictly in this active report and its listed sources. "
+            "If earlier conversation turns mention a different company or report, ignore those earlier turns and do NOT carry over their company or facts.\n"
+            if active_company_label
+            else ""
+        )
+
         prompt = f"""You are VittSaar, an expert Indian financial analyst and stock market assistant.
 Answer the user's question conversationally, clearly, and concisely.
-If an ACTIVE GENERATED REPORT or Retrieved Context is provided below, ground your answer in it and cite key numbers/metrics.
+{active_scope_rule}GROUNDING & HONESTY RULES:
+1. Explicitly distinguish between: (a) Active Report Facts, (b) Retrieved Evidence, and (c) Unavailable Information.
+2. You SHOULD compute exact deterministic calculations (such as YoY growth percentages, margins, or ratios) whenever BOTH required inputs (e.g., current and prior-period figures) are explicitly present in the Active Report or Retrieved Evidence, showing the figures used.
+3. If a required input figure, metric, or period is NOT present in the Active Report or Retrieved Evidence, say clearly that it is unavailable rather than guessing or relying on outdated memory.
+4. Preserve exact figures, units, dates, and regulatory-approval vs. deal-completion status; cite only URLs/sources actually present in Context.
 
 Conversation History:
 {history_text}
@@ -173,27 +264,32 @@ Context:
 User Question: {request.message}"""
 
         response = report_generator.gemini_service.model.generate_content(prompt)
-        sources = [
-            {
+        sources: List[Dict[str, Any]] = []
+        if canonical_report and canonical_report.get("query"):
+            ar_date = (canonical_report.get("created_at") or canonical_report.get("as_of_date") or "")[:10]
+            sources.append({
+                "source": f"Active Report: {canonical_report.get('query')}",
+                "title": canonical_report.get("query"),
+                "url": "",
+                "date": ar_date,
+            })
+            sources.extend(report_sources)
+
+        for doc in documents:
+            sources.append({
                 "source": doc.get("source", ""),
                 "title": doc.get("metadata", {}).get("file_name") or doc.get("source", ""),
                 "url": doc.get("metadata", {}).get("url", ""),
                 "date": doc.get("date", ""),
                 "score": doc.get("score", 0),
-            }
-            for doc in documents
-        ]
-        if request.active_report and request.active_report.get("query"):
-            sources.insert(0, {
-                "source": f"Active Report: {request.active_report.get('query')}",
-                "title": request.active_report.get("query"),
-                "url": "",
-                "date": request.active_report.get("as_of_date", ""),
             })
+
         return {
             "reply": response.text,
             "sources": sources,
         }
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Chat error: {str(e)}")
 
@@ -532,15 +628,7 @@ async def list_reports(query: Optional[str] = None):
 async def get_report(report_id: int):
     """Get a single saved report by ID"""
     try:
-        with sqlite3.connect(DB_PATH) as conn:
-            conn.row_factory = sqlite3.Row
-            r = conn.execute(
-                "SELECT id, query, report_type, structured, content, sources, created_at, summary, summary_status, summary_error FROM generated_reports WHERE id = ?",
-                (report_id,)
-            ).fetchone()
-        if not r:
-            raise HTTPException(status_code=404, detail="Report not found")
-        return _row_to_report_dict(r)
+        return _load_saved_report(report_id)
     except HTTPException:
         raise
     except Exception as e:

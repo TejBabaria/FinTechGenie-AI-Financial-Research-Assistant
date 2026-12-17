@@ -177,7 +177,6 @@ const GeminiChat = () => {
     const query = (textToSend ?? input).trim();
     if (!query || isLoading) return;
 
-    const historyPayload = messages.slice(-10).map(m => ({ role: m.role, content: m.content }));
     let activeReport = null;
     try {
       const rawReport = localStorage.getItem('vittsaar_active_report');
@@ -186,20 +185,30 @@ const GeminiChat = () => {
       activeReport = null;
     }
 
+    const currentReportKey = activeReport?.id ?? activeReport?.query ?? null;
+    const historyPayload = messages
+      .filter(m => !currentReportKey || m.reportKey === currentReportKey)
+      .slice(-10)
+      .map(m => ({ role: m.role, content: m.content }));
+
     setLastFailedQuery(null);
-    setMessages(prev => [...prev, { role: 'user', content: query }]);
+    setMessages(prev => [...prev, { role: 'user', content: query, reportKey: currentReportKey }]);
     setInput('');
     setIsLoading(true);
 
     try {
-      const response = await api.post('/chat', {
+      const payload = {
         message: query,
         history: historyPayload,
         active_report: activeReport,
-      });
+      };
+      if (activeReport?.id !== undefined && activeReport?.id !== null) {
+        payload.report_id = activeReport.id;
+      }
+      const response = await api.post('/chat', payload);
       const text = response.data?.reply || 'No response received.';
       const sources = response.data?.sources || [];
-      setMessages(prev => [...prev, { role: 'assistant', content: text, sources }]);
+      setMessages(prev => [...prev, { role: 'assistant', content: text, sources, reportKey: currentReportKey }]);
     } catch (error) {
       console.error('Error:', error);
       setLastFailedQuery(query);
