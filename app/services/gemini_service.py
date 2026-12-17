@@ -4,6 +4,47 @@ import google.generativeai as genai
 from app.core.config import settings
 from typing import List, Dict, Any, Optional
 
+def validate_summary_bullets(raw_bullets: Any, content: Any) -> List[Dict[str, str]]:
+    """
+    Strictly validate Quick Summary bullets:
+    - Must be a non-empty list of dicts.
+    - Every bullet must have a non-empty trimmed string 'detail'.
+    - 'section' must match an actual section key in structured content (or '').
+    """
+    if not isinstance(raw_bullets, list) or len(raw_bullets) == 0:
+        raise ValueError("Summary must be a non-empty JSON array.")
+
+    valid_sections = set(content.keys()) if isinstance(content, dict) else set()
+    validated: List[Dict[str, str]] = []
+
+    for item in raw_bullets[:6]:
+        if not isinstance(item, dict):
+            raise ValueError("Each summary bullet must be a JSON object.")
+        raw_detail = item.get("detail")
+        if not isinstance(raw_detail, str) or not raw_detail.strip():
+            raise ValueError("Each summary bullet must include a non-empty 'detail' string.")
+        raw_title = item.get("title", "")
+        if raw_title is not None and not isinstance(raw_title, str):
+            raise ValueError("Bullet 'title' must be a string.")
+        raw_section = item.get("section", "")
+        if raw_section is not None and not isinstance(raw_section, str):
+            raise ValueError("Bullet 'section' must be a string.")
+
+        sec = (raw_section or "").strip()
+        if sec and sec not in valid_sections:
+            sec = ""
+
+        validated.append({
+            "title": (raw_title or "").strip(),
+            "detail": raw_detail.strip(),
+            "section": sec,
+        })
+
+    if not validated:
+        raise ValueError("Summary produced no valid bullets.")
+    return validated
+
+
 class GeminiService:
     def __init__(self):
         self.api_key = settings.GEMINI_API_KEY
@@ -124,15 +165,15 @@ class GeminiService:
             section_names = []
             report_text = str(content or "")
 
-        sections_hint = f"Available section names: {', '.join(section_names)}" if section_names else "Unstructured report (no section headings)."
-        prompt = f"""You are summarizing an already-completed financial research report for "{query}" (Report Type: {report_type}, Date: {as_of_date or 'as stated in report'}).
+        sections_hint = f"Available section names: {', '.join(section_names)}" if section_names else "Unstructured report (use empty string \"\" for section)."
+        prompt = f"""You are writing a Quick Summary of an already-completed financial research report for "{query}" (Report Type: {report_type}, Date: {as_of_date or 'as stated in report'}).
 
 STRICT RULES:
-1. Use ONLY facts, numbers, dates, units, and qualifications already present in the report below.
-2. Do NOT introduce any new figures, facts, ratings, or recommendations.
-3. Preserve dates, currency/units, uncertainty, and regulatory approval vs. deal completion status.
-4. Provide 3 to 6 concise bullets (cover main takeaway, key financials, recent developments, major risk, and outlook ONLY if present in the report—do not pad short reports).
-5. Return ONLY a valid JSON array of objects with keys: "title", "detail", "section" (where "section" is the exact matching section name from the list below, or "" if none).
+1. Target roughly 120-160 words total across 3 to 6 concise bullets (fewer for short reports; do NOT pad).
+2. Use short titles (2-5 words) and crisp, scannable details.
+3. Use ONLY facts, figures, dates, units, and qualifications already in the report; introduce NO new facts, ratings, or recommendations.
+4. Preserve exact numbers, dates, currency/units, uncertainty, and regulatory approval vs. deal completion status.
+5. Return ONLY a valid JSON array of objects with keys: "title" (string), "detail" (non-empty string), "section" (exact matching section name from the list below, or "").
 
 {sections_hint}
 
@@ -141,34 +182,14 @@ COMPLETED REPORT:
 
         response = self.model.generate_content(prompt)
         raw_text = (response.text or "").strip()
+        if not raw_text:
+            raise ValueError("Summary generation returned empty output.")
 
-        # Strip optional markdown code fences
+        # Strip optional markdown code fences only; require strict JSON parsing
         cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw_text, flags=re.IGNORECASE | re.DOTALL).strip()
         try:
             parsed = json.loads(cleaned)
-            if isinstance(parsed, list) and len(parsed) > 0:
-                bullets = []
-                for item in parsed[:6]:
-                    if isinstance(item, dict) and (item.get("detail") or item.get("title")):
-                        sec = str(item.get("section") or "").strip()
-                        if section_names and sec not in section_names:
-                            sec = ""
-                        bullets.append({
-                            "title": str(item.get("title") or "").strip(),
-                            "detail": str(item.get("detail") or "").strip(),
-                            "section": sec,
-                        })
-                if bullets:
-                    return bullets
-        except Exception:
-            pass
+        except Exception as exc:
+            raise ValueError(f"Summary output was not valid JSON: {exc}") from exc
 
-        # Fallback: parse line bullets if model returned plain text
-        fallback_bullets = []
-        for line in raw_text.splitlines():
-            line_clean = re.sub(r"^[-*•\d.)\s]+", "", line).strip()
-            if line_clean:
-                fallback_bullets.append({"title": "", "detail": line_clean, "section": ""})
-        if not fallback_bullets:
-            raise ValueError("Summary generation returned empty output.")
-        return fallback_bullets[:6]
+        return validate_summary_bullets(parsed, content)

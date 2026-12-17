@@ -2,6 +2,7 @@ from fastapi import APIRouter, UploadFile, File, Form, HTTPException
 from typing import List, Optional, Dict, Any
 from pydantic import BaseModel
 from app.services.report_generator import ReportGenerator
+from app.services.gemini_service import validate_summary_bullets
 from app.services.focus_taxonomy import (
     OVERALL_FOCUS,
     APPROVED_SECTIONS,
@@ -306,24 +307,36 @@ def _validate_report_content(content_val: Any, structured: bool, expected_sectio
             raise HTTPException(status_code=502, detail="Report generation produced empty output. Please retry.")
 
 def _row_to_report_dict(r: sqlite3.Row) -> Dict[str, Any]:
+    content_val = json.loads(r["content"])
     raw_summary = r["summary"] if "summary" in r.keys() else None
+    raw_status = r["summary_status"] if "summary_status" in r.keys() and r["summary_status"] else "pending"
+    raw_error = r["summary_error"] if "summary_error" in r.keys() else None
+
     parsed_summary = None
     if raw_summary:
         try:
-            parsed_summary = json.loads(raw_summary)
+            parsed_summary = validate_summary_bullets(json.loads(raw_summary), content_val)
         except Exception:
             parsed_summary = None
+            if raw_status == "ready":
+                raw_status = "failed"
+                raw_error = "Stored summary is invalid. Please retry."
+
+    if raw_status == "ready" and not parsed_summary:
+        raw_status = "failed"
+        raw_error = "Stored summary is empty. Please retry."
+
     return {
         "id": r["id"],
         "query": r["query"],
         "report_type": r["report_type"],
         "structured": bool(r["structured"]),
-        "content": json.loads(r["content"]),
+        "content": content_val,
         "sources": json.loads(r["sources"]),
         "created_at": r["created_at"],
         "summary": parsed_summary,
-        "summary_status": r["summary_status"] if "summary_status" in r.keys() and r["summary_status"] else ("ready" if parsed_summary else "pending"),
-        "summary_error": r["summary_error"] if "summary_error" in r.keys() else None,
+        "summary_status": raw_status,
+        "summary_error": raw_error,
     }
 
 async def _generate_and_persist_summary(report_id: int, force_retry: bool = False) -> Dict[str, Any]:
@@ -338,8 +351,15 @@ async def _generate_and_persist_summary(report_id: int, force_retry: bool = Fals
         if not r:
             raise HTTPException(status_code=404, detail="Report not found")
 
-        existing_summary = json.loads(r["summary"]) if r["summary"] else None
-        if r["summary_status"] == "ready" and existing_summary:
+        content_val = json.loads(r["content"])
+        existing_summary = None
+        if r["summary"]:
+            try:
+                existing_summary = validate_summary_bullets(json.loads(r["summary"]), content_val)
+            except Exception:
+                existing_summary = None
+
+        if r["summary_status"] == "ready" and existing_summary and not force_retry:
             return {
                 "id": report_id,
                 "summary": existing_summary,
@@ -367,7 +387,6 @@ async def _generate_and_persist_summary(report_id: int, force_retry: bool = Fals
                 (now_iso, report_id),
             )
 
-        content_val = json.loads(r["content"])
         try:
             bullets = await report_generator.gemini_service.generate_quick_summary(
                 query=r["query"],
@@ -375,6 +394,7 @@ async def _generate_and_persist_summary(report_id: int, force_retry: bool = Fals
                 report_type=r["report_type"],
                 as_of_date=r["created_at"][:10] if r["created_at"] else "",
             )
+            bullets = validate_summary_bullets(bullets, content_val)
             done_iso = datetime.utcnow().isoformat()
             with sqlite3.connect(DB_PATH) as conn:
                 conn.execute(

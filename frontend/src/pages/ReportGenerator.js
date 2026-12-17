@@ -387,6 +387,7 @@ const ReportGenerator = () => {
   const [historyLoading, setHistoryLoading] = useState(false);
   const [summaryLoading, setSummaryLoading] = useState(false);
   const summaryRequestedRef = useRef(new Set());
+  const lastScrolledReportIdRef = useRef(null);
 
   const toSectionSlug = (name) =>
     String(name || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
@@ -446,6 +447,18 @@ const ReportGenerator = () => {
       setSummaryLoading(false);
     }
   };
+
+  useEffect(() => {
+    const rid = report?.id || (report ? 'active' : null);
+    if (!rid) {
+      lastScrolledReportIdRef.current = null;
+      return;
+    }
+    if (lastScrolledReportIdRef.current !== rid) {
+      lastScrolledReportIdRef.current = rid;
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  }, [report?.id]);
 
   useEffect(() => {
     if (!report?.id) return;
