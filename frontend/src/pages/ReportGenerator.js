@@ -38,22 +38,28 @@ const PageSubtitle = styled.p`
 
 const WorkspaceGrid = styled.div`
   display: grid;
-  grid-template-columns: 1.55fr 1fr;
+  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
   gap: 1.5rem;
   align-items: start;
 
   @media (max-width: 960px) {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 `;
 
 const FormCard = styled(Card)`
+  min-width: 0;
+  width: 100%;
   padding: 1.75rem;
   border-radius: 16px;
   border: 1px solid ${props => props.theme.colors.border};
 `;
 
 const HistoryCard = styled(Card)`
+  min-width: 0;
+  width: 100%;
+  max-height: 580px;
+  overflow-y: auto;
   padding: 1.5rem;
   border-radius: 16px;
   border: 1px solid ${props => props.theme.colors.border};
@@ -618,14 +624,14 @@ const ReportGenerator = () => {
                   {history.map((item) => (
                     <SourceItem
                       key={item.id}
-                      style={{ cursor: 'pointer', gap: '0.5rem' }}
+                      style={{ cursor: 'pointer', gap: '0.75rem', width: '100%', minWidth: 0 }}
                       onClick={() => {
                         setReport(item);
                         setActiveQuery(item.query);
                         setReportType(item.report_type || 'general');
                       }}
                     >
-                      <div style={{ minWidth: 0 }}>
+                      <div style={{ flex: 1, minWidth: 0, overflow: 'hidden' }}>
                         <strong style={{ display: 'block', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                           {item.query}
                         </strong>
