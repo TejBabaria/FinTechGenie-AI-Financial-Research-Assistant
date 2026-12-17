@@ -92,9 +92,9 @@ class GeminiService:
             Rules:
             - Start directly with the content. Do NOT include conversational preambles like "Here is the {section} section".
             - Never say "no context was provided" or ask the user for documents.
-            - Always state "{as_of_date or 'the current observation date'}" as the explicit "As of" date for prices and recent developments; avoid vague terms like "today".
+            - Always distinguish the Quote Observation Date (from LIVE STOCK DATA) from the Report Generated Date ("{as_of_date or 'current'}"), and cite exact `[Published: YYYY-MM-DD]` dates for news events without guessing or writing ambiguous year ranges.
             - Distinguish between regulatory approval and deal completion, and note shareholder dilution/governance impacts where relevant.
-            - If financials/peers are available, include concrete numbers, peer comparisons, and valuation context.
+            - Use the company's own valuation/key metrics (such as trailing P/E and market cap from OwnValuationAndKeyMetrics) alongside peer comparisons where available.
             - Do NOT issue an unsupported BUY/SELL rating; tie any recommendation strictly to valuation multiples and earnings visibility (or state NEUTRAL/HOLD pending valuation).
             {grounding_instruction}
             """

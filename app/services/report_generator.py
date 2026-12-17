@@ -50,18 +50,28 @@ class ReportGenerator:
         as_of_date = datetime.now().strftime("%d %B %Y")
 
         # Also fetch live stock financials & recent news for the company
+        quote_date = as_of_date
         try:
             stock_docs = await self.data_fetcher.fetch_indian_stock_data([company_term])
             for sd in stock_docs:
                 raw = sd.get("raw_data", {})
                 price = raw.get("currentPrice", {})
+                reusable = raw.get("stockDetailsReusableData", {})
+                quote_date = (
+                    raw.get("lastUpdateTime")
+                    or reusable.get("date")
+                    or raw.get("date")
+                    or sd.get("metadata", {}).get("date")
+                    or as_of_date
+                )
                 peers = raw.get("companyProfile", {}).get("peerCompanyList", [])[:4]
                 financials = raw.get("financials", [])[:2]
                 summary = (
-                    f"LIVE STOCK DATA (As of {as_of_date}): "
+                    f"LIVE STOCK DATA (Report Generated: {as_of_date} | Quote Observation Date: {quote_date}): "
                     f"Company={raw.get('companyName', company_term)}, "
                     f"Industry={raw.get('industry', 'N/A')}, "
-                    f"NSE Price=Rs.{price.get('NSE', 'N/A')}, BSE Price=Rs.{price.get('BSE', 'N/A')}. "
+                    f"NSE Price=Rs.{price.get('NSE', 'N/A')}, BSE Price=Rs.{price.get('BSE', 'N/A')}, "
+                    f"OwnValuationAndKeyMetrics={reusable}. "
                     f"Peers={peers}. "
                     f"Financials={financials}. "
                     f"{sd.get('text', '')}"
@@ -72,7 +82,7 @@ class ReportGenerator:
                     "source": f"Indian Stock API ({raw.get('companyName', company_term)})",
                     "title": f"{raw.get('companyName', company_term)} Live Quote & Financials",
                     "url": "",
-                    "date": as_of_date,
+                    "date": str(quote_date),
                     "source_type": "live_market",
                 })
         except Exception:
@@ -80,15 +90,30 @@ class ReportGenerator:
 
         try:
             news_docs = await self.data_fetcher.fetch_financial_news(query=company_term)
-            for nd in news_docs[:5]:
+            seen_titles = set()
+            unique_news = []
+            for nd in news_docs:
                 meta = nd.get("metadata", {})
-                context.append(f"RECENT NEWS ({meta.get('published_at', '')}): {nd.get('text', '')}")
+                title_norm = (meta.get("title") or "").strip().lower()
+                # Deduplicate exact or near-identical event headlines (first 45 chars)
+                event_key = title_norm[:45]
+                if not event_key or event_key in seen_titles:
+                    continue
+                seen_titles.add(event_key)
+                unique_news.append(nd)
+                if len(unique_news) >= 5:
+                    break
+
+            for nd in unique_news:
+                meta = nd.get("metadata", {})
+                pub_date = (meta.get("published_at") or "")[:10]
+                context.append(f"RECENT NEWS [Published: {pub_date}] ({meta.get('source', 'NewsAPI')}): {nd.get('text', '')}")
                 live_sources.append({
                     "id": nd.get("id", "live-news"),
                     "source": meta.get("source") or "NewsAPI",
                     "title": meta.get("title") or meta.get("source") or "News Article",
                     "url": meta.get("url") or "",
-                    "date": (meta.get("published_at") or "")[:10],
+                    "date": pub_date,
                     "source_type": "live_news",
                 })
         except Exception:
