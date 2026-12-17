@@ -485,16 +485,12 @@ const News = () => {
         </StockCard>
 
         <NewsSection>
-          <StockInfoTitle>Company Summary</StockInfoTitle>
-          <NewsItem>
-            <NewsContent>{newsText}</NewsContent>
-            <NewsDate>
-              <FiCalendar style={{ marginRight: '0.5rem' }} />
-              Retrieved: {stockInfo.metadata?.retrieved_at || formatDate(stockInfo.metadata?.date)}
-              {stockInfo.metadata?.quote_observed_at && ` • Quote: ${stockInfo.metadata.quote_observed_at}`}
-              {` • ${stockInfo.metadata?.freshness_note || 'Third-party market feed; quote may be delayed.'}`}
-            </NewsDate>
-          </NewsItem>
+          <NewsDate style={{ marginBottom: '1rem' }}>
+            <FiCalendar style={{ marginRight: '0.5rem' }} />
+            Retrieved: {stockInfo.metadata?.retrieved_at || formatDate(stockInfo.metadata?.date)}
+            {stockInfo.metadata?.quote_observed_at && ` • Quote: ${stockInfo.metadata.quote_observed_at}`}
+            {` • ${stockInfo.metadata?.freshness_note || 'Third-party market feed; quote may be delayed.'}`}
+          </NewsDate>
 
           {rawData?.companyProfile?.peerCompanyList && (
             <StockInfoSection>
