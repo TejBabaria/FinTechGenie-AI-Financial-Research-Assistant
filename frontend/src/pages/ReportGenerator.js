@@ -977,12 +977,17 @@ const ReportGenerator = () => {
                 <SourcesSection>
                   <h3>Sources &amp; Citations</h3>
                   <SourcesList>
-                    {report.sources.map((source, index) => (
-                      <SourceItem key={source.id || index}>
-                        <div>
-                          <strong>{source.title || source.source}</strong>
-                          <div style={{ fontSize: '0.85rem', opacity: 0.75 }}>
-                            {source.source}
+                    {report.sources.map((source, index) => {
+                      const cleanSrc = (val) =>
+                        String(val || '').replace(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}_/i, '');
+                      const displayTitle = cleanSrc(source.title || source.source);
+                      const displaySource = cleanSrc(source.source);
+                      return (
+                      <SourceItem key={source.id || index} style={{ alignItems: 'center', gap: '1rem' }}>
+                        <div style={{ minWidth: 0, flex: 1 }}>
+                          <strong style={{ wordBreak: 'break-word' }}>{displayTitle}</strong>
+                          <div style={{ fontSize: '0.85rem', opacity: 0.75, marginTop: '0.2rem' }}>
+                            {displaySource !== displayTitle ? displaySource : 'Uploaded Document'}
                             {source.date ? ` • ${source.date}` : ''}
                             {source.url && (
                               <>
@@ -994,7 +999,7 @@ const ReportGenerator = () => {
                             )}
                           </div>
                         </div>
-                        <SourceScore>
+                        <SourceScore style={{ whiteSpace: 'nowrap', flexShrink: 0 }}>
                           {source.source_type === 'indexed' && typeof source.relevance_score === 'number'
                             ? `Relevance: ${Math.round(source.relevance_score * 100)}%`
                             : source.source_type === 'live_market'
@@ -1002,7 +1007,8 @@ const ReportGenerator = () => {
                             : 'Live News'}
                         </SourceScore>
                       </SourceItem>
-                    ))}
+                      );
+                    })}
                   </SourcesList>
                 </SourcesSection>
               )}
