@@ -8,9 +8,11 @@ from datetime import datetime
 import os
 import json
 import sqlite3
+import subprocess
 import tempfile
 import uuid
 from dotenv import load_dotenv
+from app.core.config import settings
 
 DB_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), "vittsaar.db")
 
@@ -53,6 +55,43 @@ class IndexTextRequest(BaseModel):
     doc_type: str
     date: Optional[str] = None
     metadata: Optional[Dict[str, Any]] = None
+
+def _resolve_build_sha() -> str:
+    for env_key in ("RENDER_GIT_COMMIT", "GIT_COMMIT_SHA", "VERCEL_GIT_COMMIT_SHA"):
+        val = os.getenv(env_key)
+        if val:
+            return val.strip()
+    try:
+        return subprocess.check_output(
+            ["git", "rev-parse", "HEAD"],
+            cwd=os.path.dirname(os.path.dirname(os.path.dirname(__file__))),
+            stderr=subprocess.DEVNULL,
+            text=True,
+        ).strip()
+    except Exception:
+        return "unknown"
+
+_BUILD_SHA = _resolve_build_sha()
+
+def get_health_payload() -> Dict[str, Any]:
+    return {
+        "status": "ok",
+        "version": "1.0.0",
+        "build_sha": _BUILD_SHA,
+        "services": {
+            "gemini_configured": bool(settings.GEMINI_API_KEY),
+            "pinecone_configured": bool(settings.PINECONE_API_KEY),
+            "indian_stock_configured": bool(settings.INDIAN_STOCK_API_KEY),
+            "newsapi_configured": bool(settings.NEWS_API_KEY),
+            "marketaux_configured": bool(settings.MARKETAUX_API_KEY),
+            "retrieval_ready": getattr(report_generator.retrieval_service, "index", None) is not None,
+        },
+    }
+
+@router.get("/health", response_model=Dict[str, Any])
+async def api_health():
+    """Health and build-version endpoint without exposing credentials"""
+    return get_health_payload()
 
 class ChatRequest(BaseModel):
     message: str
