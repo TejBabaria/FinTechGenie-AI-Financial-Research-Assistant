@@ -208,8 +208,10 @@ const ErrorMessage = styled.div`
 `;
 
 const ReportCard = styled(Card)`
-  max-width: 800px;
-  margin: 0 auto;
+  width: 100%;
+  padding: 2rem;
+  border-radius: 16px;
+  border: 1px solid ${props => props.theme.colors.border};
 `;
 
 const ReportHeader = styled.div`
