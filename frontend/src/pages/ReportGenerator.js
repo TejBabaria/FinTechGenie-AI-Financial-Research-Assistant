@@ -473,6 +473,49 @@ const ReportGenerator = () => {
     requestSummaryForReport(report, false);
   }, [report]);
 
+  const handleDownloadDoc = () => {
+    if (!report) return;
+    const esc = (s) =>
+      String(s || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;');
+    const title = esc(report.query || 'Financial_Report');
+    const rType = esc((report.report_type || 'general').replace(/_/g, ' '));
+    const genDate = esc(report.as_of_date || (report.created_at ? report.created_at.slice(0, 10) : ''));
+
+    let bodyHtml = `<h1>${title}</h1><p><strong>Report Type:</strong> ${rType}${genDate ? ` | <strong>Date:</strong> ${genDate}` : ''}</p><hr/>`;
+    if (report.content && typeof report.content === 'object') {
+      Object.entries(report.content).forEach(([sec, text]) => {
+        bodyHtml += `<h2>${esc(sec)}</h2><p>${esc(text).replace(/\n/g, '<br/>')}</p>`;
+      });
+    } else {
+      bodyHtml += `<p>${esc(report.content || '').replace(/\n/g, '<br/>')}</p>`;
+    }
+
+    if (Array.isArray(report.sources) && report.sources.length > 0) {
+      bodyHtml += '<h2>Sources</h2><ul>';
+      report.sources.forEach((s) => {
+        const sTitle = esc(s.title || s.source || 'Source');
+        const sUrl = s.url ? ` — <a href="${esc(s.url)}">${esc(s.url)}</a>` : '';
+        const sDate = s.date ? ` (${esc(s.date)})` : '';
+        bodyHtml += `<li>${sTitle}${sDate}${sUrl}</li>`;
+      });
+      bodyHtml += '</ul>';
+    }
+
+    const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${title}</title></head><body style="font-family:Calibri,Arial,sans-serif;line-height:1.5;">${bodyHtml}</body></html>`;
+    const blob = new Blob(['\ufeff', html], { type: 'application/msword' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${(report.query || 'Financial_Report').replace(/[^a-z0-9]/gi, '_')}.doc`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  };
+
   const handleDownloadPdf = () => {
     if (!report) return;
     const doc = new jsPDF({ unit: 'pt', format: 'a4' });
@@ -884,6 +927,10 @@ const ReportGenerator = () => {
                   <Button type="button" onClick={handleDownloadPdf} size="small">
                     <FiDownload style={{ marginRight: '0.4rem' }} />
                     Download PDF
+                  </Button>
+                  <Button type="button" onClick={handleDownloadDoc} variant="outline" size="small">
+                    <FiDownload style={{ marginRight: '0.4rem' }} />
+                    Download DOC
                   </Button>
                   <Button type="button" onClick={() => setReport(null)} variant="outline" size="small">
                     Generate New Report
