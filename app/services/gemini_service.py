@@ -4,6 +4,15 @@ import google.generativeai as genai
 from app.core.config import settings
 from typing import List, Dict, Any, Optional
 
+try:
+    from google.api_core import exceptions as google_api_exceptions
+except ImportError:  # pragma: no cover
+    google_api_exceptions = None
+
+
+class SummaryOutputError(ValueError):
+    """Raised when model output is empty, malformed JSON, or fails bullet validation."""
+
 _QUICK_SUMMARY_SCHEMA = genai.protos.Schema(
     type=genai.protos.Type.ARRAY,
     items=genai.protos.Schema(
@@ -25,11 +34,11 @@ _PERMANENT_ERROR_MARKERS = (
     "permission_denied",
     "invalid_argument",
     "invalid argument",
-    "not found",
-    "401",
-    "403",
-    "404",
     "configuration",
+)
+
+_PERMANENT_HTTP_STATUS_RE = re.compile(
+    r"\b(?:http|status(?:\s+code)?|error)\s*[:=]?\s*(?:401|403|404)\b"
 )
 
 _TRANSIENT_ERROR_MARKERS = (
@@ -45,45 +54,87 @@ _TRANSIENT_ERROR_MARKERS = (
     "internal error",
     "connection",
     "reset by peer",
-    "429",
-    "500",
-    "502",
-    "503",
-    "504",
 )
+
+_TRANSIENT_HTTP_STATUS_RE = re.compile(
+    r"\b(?:http|status(?:\s+code)?|error)\s*[:=]?\s*(?:429|500|502|503|504)\b"
+)
+
+
+def _extract_status_code(exc: Exception) -> Optional[int]:
+    for attr in ("code", "status_code"):
+        val = getattr(exc, attr, None)
+        if isinstance(val, int):
+            return val
+        if hasattr(val, "value") and isinstance(val.value, int):
+            return val.value
+    resp = getattr(exc, "response", None)
+    if resp is not None:
+        sc = getattr(resp, "status_code", None)
+        if isinstance(sc, int):
+            return sc
+    return None
+
+
+def _is_permanent_provider_error(exc: Exception) -> bool:
+    if isinstance(exc, SummaryOutputError):
+        return False
+    if google_api_exceptions is not None and isinstance(
+        exc,
+        (
+            google_api_exceptions.Unauthenticated,
+            google_api_exceptions.PermissionDenied,
+            google_api_exceptions.InvalidArgument,
+            google_api_exceptions.NotFound,
+        ),
+    ):
+        return True
+    if _extract_status_code(exc) in (401, 403, 404):
+        return True
+
+    combined = f"{type(exc).__name__.lower()} {str(exc).lower()}"
+    if any(marker in combined for marker in _PERMANENT_ERROR_MARKERS):
+        return True
+    return bool(_PERMANENT_HTTP_STATUS_RE.search(combined))
 
 
 def is_retryable_summary_error(exc: Exception) -> bool:
     """
-    Return True only for malformed/validation output (ValueError) or recognized
-    transient provider/network failures. Never retry permanent auth/config errors.
+    Return True only for SummaryOutputError (malformed/validation output) or
+    recognized transient provider/network failures. Never retry permanent auth/config errors.
     """
-    if isinstance(exc, ValueError):
+    if isinstance(exc, SummaryOutputError):
         return True
+    if _is_permanent_provider_error(exc):
+        return False
     if isinstance(exc, (TimeoutError, ConnectionError)):
         return True
+    if google_api_exceptions is not None and isinstance(
+        exc,
+        (
+            google_api_exceptions.ServiceUnavailable,
+            google_api_exceptions.DeadlineExceeded,
+            google_api_exceptions.ResourceExhausted,
+            google_api_exceptions.InternalServerError,
+            google_api_exceptions.TooManyRequests,
+        ),
+    ):
+        return True
+    if _extract_status_code(exc) in (429, 500, 502, 503, 504):
+        return True
 
-    cls_name = type(exc).__name__.lower()
-    msg = str(exc).lower()
-    combined = f"{cls_name} {msg}"
-
-    if any(marker in combined for marker in _PERMANENT_ERROR_MARKERS):
-        return False
+    combined = f"{type(exc).__name__.lower()} {str(exc).lower()}"
     if any(marker in combined for marker in _TRANSIENT_ERROR_MARKERS):
         return True
-    return False
+    return bool(_TRANSIENT_HTTP_STATUS_RE.search(combined))
 
 
 def sanitize_summary_error(exc: Exception) -> str:
     """Return safe, actionable error wording without leaking credentials or raw tracebacks."""
-    cls_name = type(exc).__name__.lower()
-    msg = str(exc).lower()
-    combined = f"{cls_name} {msg}"
-
-    if any(marker in combined for marker in _PERMANENT_ERROR_MARKERS):
-        return "Summary generation is unavailable due to AI provider authentication or configuration."
-    if isinstance(exc, ValueError):
+    if isinstance(exc, SummaryOutputError):
         return "Summary formatting failed validation after retry. Please try Retry Summary."
+    if _is_permanent_provider_error(exc):
+        return "Summary generation is unavailable due to AI provider authentication or configuration."
     if is_retryable_summary_error(exc):
         return "Temporary AI service error while generating summary. Please try Retry Summary."
     return "Summary generation failed. Please try Retry Summary."
@@ -97,23 +148,23 @@ def validate_summary_bullets(raw_bullets: Any, content: Any) -> List[Dict[str, s
     - 'section' must match an actual section key in structured content (or '').
     """
     if not isinstance(raw_bullets, list) or len(raw_bullets) == 0:
-        raise ValueError("Summary must be a non-empty JSON array.")
+        raise SummaryOutputError("Summary must be a non-empty JSON array.")
 
     valid_sections = set(content.keys()) if isinstance(content, dict) else set()
     validated: List[Dict[str, str]] = []
 
     for item in raw_bullets[:6]:
         if not isinstance(item, dict):
-            raise ValueError("Each summary bullet must be a JSON object.")
+            raise SummaryOutputError("Each summary bullet must be a JSON object.")
         raw_detail = item.get("detail")
         if not isinstance(raw_detail, str) or not raw_detail.strip():
-            raise ValueError("Each summary bullet must include a non-empty 'detail' string.")
+            raise SummaryOutputError("Each summary bullet must include a non-empty 'detail' string.")
         raw_title = item.get("title", "")
         if raw_title is not None and not isinstance(raw_title, str):
-            raise ValueError("Bullet 'title' must be a string.")
+            raise SummaryOutputError("Bullet 'title' must be a string.")
         raw_section = item.get("section", "")
         if raw_section is not None and not isinstance(raw_section, str):
-            raise ValueError("Bullet 'section' must be a string.")
+            raise SummaryOutputError("Bullet 'section' must be a string.")
 
         sec = (raw_section or "").strip()
         if sec and sec not in valid_sections:
@@ -126,7 +177,7 @@ def validate_summary_bullets(raw_bullets: Any, content: Any) -> List[Dict[str, s
         })
 
     if not validated:
-        raise ValueError("Summary produced no valid bullets.")
+        raise SummaryOutputError("Summary produced no valid bullets.")
     return validated
 
 
@@ -277,14 +328,14 @@ COMPLETED REPORT:
                 response = self.model.generate_content(prompt, generation_config=generation_config)
                 raw_text = (getattr(response, "text", None) or "").strip()
                 if not raw_text:
-                    raise ValueError("Summary generation returned empty output.")
+                    raise SummaryOutputError("Summary generation returned empty output.")
 
                 # Strip optional markdown code fences only; require strict JSON parsing
                 cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw_text, flags=re.IGNORECASE | re.DOTALL).strip()
                 try:
                     parsed = json.loads(cleaned)
                 except Exception as exc:
-                    raise ValueError(f"Summary output was not valid JSON: {exc}") from exc
+                    raise SummaryOutputError(f"Summary output was not valid JSON: {exc}") from exc
 
                 return validate_summary_bullets(parsed, content)
             except Exception as exc:
