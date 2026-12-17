@@ -282,9 +282,11 @@ User Question: {request.message}"""
             sources.extend(report_sources)
 
         for doc in documents:
+            raw_title = doc.get("metadata", {}).get("file_name") or doc.get("source", "")
+            clean_title = re.sub(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}_", "", str(raw_title), flags=re.IGNORECASE)
             sources.append({
                 "source": doc.get("source", ""),
-                "title": doc.get("metadata", {}).get("file_name") or doc.get("source", ""),
+                "title": clean_title,
                 "url": doc.get("metadata", {}).get("url", ""),
                 "date": doc.get("date", ""),
                 "score": doc.get("score", 0),
