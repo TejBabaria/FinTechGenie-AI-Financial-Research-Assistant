@@ -2,6 +2,11 @@ from fastapi import APIRouter, UploadFile, File, Form, HTTPException
 from typing import List, Optional, Dict, Any
 from pydantic import BaseModel
 from app.services.report_generator import ReportGenerator
+from app.services.focus_taxonomy import (
+    OVERALL_FOCUS,
+    derive_focuses_from_profile,
+    validate_focus_for_options,
+)
 from app.data.indexing import DataIndexer
 from app.data.data_fetcher import FinancialDataFetcher
 from datetime import datetime
@@ -43,7 +48,9 @@ financial_data_fetcher = FinancialDataFetcher()
 
 # Request models
 class ReportRequest(BaseModel):
-    query: str
+    company_name: Optional[str] = None
+    focus: Optional[str] = "overall"
+    query: Optional[str] = None
     report_type: str = "general"
     structured: bool = True
     sections: Optional[List[str]] = None
@@ -167,18 +174,114 @@ User Question: {request.message}"""
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Chat error: {str(e)}")
 
+async def _resolve_company_profile(company_name: str) -> Dict[str, Any]:
+    clean_name = (company_name or "").strip()
+    if not clean_name:
+        return {
+            "resolved": False,
+            "company_name": "",
+            "industry": "",
+            "focus_options": [],
+            "has_evidence": False,
+            "message": "Company name cannot be empty.",
+        }
+
+    stock_docs = []
+    try:
+        stock_docs = await financial_data_fetcher.fetch_indian_stock_data([clean_name])
+    except Exception:
+        stock_docs = []
+
+    if stock_docs and stock_docs[0].get("raw_data", {}).get("companyName"):
+        raw = stock_docs[0]["raw_data"]
+        resolved_name = raw["companyName"]
+        industry, options = derive_focuses_from_profile(raw)
+        return {
+            "resolved": True,
+            "company_name": resolved_name,
+            "industry": industry,
+            "focus_options": options,
+            "has_evidence": True,
+            "message": "",
+        }
+
+    # Fallback check for non-Indian/unsupported profiles: see if news or indexed docs exist
+    has_news = False
+    try:
+        news_docs = await financial_data_fetcher.fetch_financial_news(query=clean_name)
+        has_news = len(news_docs) > 0
+    except Exception:
+        has_news = False
+
+    has_indexed = False
+    if not has_news:
+        try:
+            idx_docs = await report_generator.retrieval_service.retrieve_relevant_documents(clean_name, top_k=2)
+            token = clean_name.split()[0].lower()
+            has_indexed = any(
+                (d.get("score") or 0) >= 0.72 or token in (d.get("text") or "").lower()
+                for d in idx_docs
+            )
+        except Exception:
+            has_indexed = False
+
+    if has_news or has_indexed:
+        return {
+            "resolved": False,
+            "company_name": clean_name,
+            "industry": "",
+            "focus_options": [OVERALL_FOCUS],
+            "has_evidence": True,
+            "message": "Company profile not found in Indian equity directory; Overall Company Analysis is available using news/indexed evidence.",
+        }
+
+    return {
+        "resolved": False,
+        "company_name": clean_name,
+        "industry": "",
+        "focus_options": [],
+        "has_evidence": False,
+        "message": f"Could not resolve '{clean_name}' to a verified company profile or find supporting financial evidence.",
+    }
+
+@router.get("/resolve-company", response_model=Dict[str, Any])
+async def resolve_company(company_name: str):
+    """Resolve a company name to its verified profile, industry, and supported analysis focuses"""
+    return await _resolve_company_profile(company_name)
+
 # Report generation endpoint
 @router.post("/generate-report", response_model=Dict[str, Any])
 async def generate_report(request: ReportRequest):
-    """Generate a comprehensive research report based on a query"""
-    company_part = (request.query or "").split(" - ")[0].strip()
-    if not request.query or not request.query.strip() or not company_part:
+    """Generate a comprehensive research report based on a validated company and focus"""
+    raw_company = (request.company_name or "").strip()
+    if not raw_company and request.query:
+        raw_company = request.query.split(" - ")[0].strip()
+
+    if not raw_company:
         raise HTTPException(status_code=422, detail="Company name cannot be empty.")
     if request.structured and request.sections is not None and len(request.sections) == 0:
         raise HTTPException(status_code=422, detail="Please select at least one report section.")
+
+    profile = await _resolve_company_profile(raw_company)
+    if not profile["has_evidence"]:
+        raise HTTPException(status_code=422, detail=profile["message"])
+
+    selected_focus = validate_focus_for_options(request.focus, profile["focus_options"])
+    if not selected_focus:
+        raise HTTPException(
+            status_code=422,
+            detail=f"Analysis focus '{request.focus}' is not supported for {profile['company_name']}.",
+        )
+
+    effective_query = (
+        profile["company_name"]
+        if selected_focus["id"] == "overall"
+        else f"{profile['company_name']} - {selected_focus['label']}"
+    )
+
     try:
         report = await report_generator.generate_report(
-            query=request.query,
+            query=effective_query,
             report_type=request.report_type,
             structured=request.structured,
             sections=request.sections,
@@ -189,7 +292,7 @@ async def generate_report(request: ReportRequest):
             cursor = conn.execute(
                 "INSERT INTO generated_reports (query, report_type, structured, content, sources, created_at) VALUES (?, ?, ?, ?, ?, ?)",
                 (
-                    report.get("query", request.query),
+                    report.get("query", effective_query),
                     report.get("report_type", request.report_type),
                     1 if request.structured else 0,
                     json.dumps(report.get("content", "")),
@@ -199,6 +302,8 @@ async def generate_report(request: ReportRequest):
             )
             report["id"] = cursor.lastrowid
             report["created_at"] = created_at
+            report["focus"] = selected_focus
+            report["industry"] = profile.get("industry", "")
         return report
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Error generating report: {str(e)}")

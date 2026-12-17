@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import styled from 'styled-components';
-import { generateReport, getReports, deleteReport } from '../services/api';
+import { generateReport, getReports, deleteReport, resolveCompany } from '../services/api';
 import axios from 'axios';
 import { FiFileText, FiLoader, FiAlertCircle, FiDownload, FiClock, FiTrash2, FiEye } from 'react-icons/fi';
 import Card from '../components/Card';
@@ -318,7 +318,12 @@ const DEFAULT_SECTIONS = [
 
 const ReportGenerator = () => {
   const [companyName, setCompanyName] = useState('');
-  const [focusArea, setFocusArea] = useState('');
+  const [focusId, setFocusId] = useState('overall');
+  const [focusOptions, setFocusOptions] = useState([
+    { id: 'overall', label: 'Overall Company Analysis' },
+  ]);
+  const [companyProfile, setCompanyProfile] = useState(null);
+  const [resolvingCompany, setResolvingCompany] = useState(false);
   const [activeQuery, setActiveQuery] = useState('');
   const [reportType, setReportType] = useState('general');
   const [structured, setStructured] = useState(true);
@@ -409,16 +414,56 @@ const ReportGenerator = () => {
     doc.save(`${safeName || 'VittSaar_Report'}.pdf`);
   };
   
+  useEffect(() => {
+    const clean = companyName.trim();
+    setFocusId('overall');
+    setCompanyProfile(null);
+    setFocusOptions([{ id: 'overall', label: 'Overall Company Analysis' }]);
+
+    if (!clean) return;
+
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      setResolvingCompany(true);
+      try {
+        const res = await resolveCompany(clean);
+        if (cancelled) return;
+        setCompanyProfile(res);
+        if (res.focus_options && res.focus_options.length > 0) {
+          setFocusOptions(res.focus_options);
+        }
+      } catch {
+        if (!cancelled) {
+          setCompanyProfile(null);
+        }
+      } finally {
+        if (!cancelled) setResolvingCompany(false);
+      }
+    }, 450);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [companyName]);
+
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (!companyName.trim()) {
+    const cleanCompany = companyName.trim();
+    if (!cleanCompany) {
       setError('Please enter a valid company name.');
       return;
     }
-    const combinedQuery = focusArea.trim()
-      ? `${companyName.trim()} - ${focusArea.trim()}`
-      : companyName.trim();
-    setActiveQuery(combinedQuery);
+    if (companyProfile && !companyProfile.has_evidence) {
+      setError(companyProfile.message || 'Could not resolve company profile or find supporting evidence.');
+      return;
+    }
+
+    const selectedOpt = focusOptions.find(o => o.id === focusId) || focusOptions[0];
+    const displayQuery = selectedOpt && selectedOpt.id !== 'overall'
+      ? `${companyProfile?.company_name || cleanCompany} - ${selectedOpt.label}`
+      : (companyProfile?.company_name || cleanCompany);
+    setActiveQuery(displayQuery);
     setError('');
 
     let sections = null;
@@ -437,10 +482,11 @@ const ReportGenerator = () => {
     setReport(null);
     
     try {
-      // Make API request with better error handling
+      // Make API request with validated company and focus
       try {
         const reportData = await generateReport({
-          query: combinedQuery,
+          company_name: cleanCompany,
+          focus: focusId,
           report_type: reportType,
           structured,
           sections,
@@ -516,20 +562,42 @@ const ReportGenerator = () => {
                       value={companyName}
                       onChange={setCompanyName}
                       options={GLOBAL_AND_INDIAN_COMPANIES}
-                      placeholder="e.g., Tata Motors, Apple"
+                      placeholder="e.g., Jio Financial Services Limited, Tata Motors"
                       required
                       strict={false}
                     />
+                    {resolvingCompany && (
+                      <div style={{ fontSize: '0.8rem', opacity: 0.7, marginTop: '0.35rem' }}>
+                        Resolving company profile...
+                      </div>
+                    )}
+                    {!resolvingCompany && companyProfile && (
+                      <div style={{
+                        fontSize: '0.8rem',
+                        marginTop: '0.35rem',
+                        color: companyProfile.has_evidence ? '#60A5FA' : '#F87171'
+                      }}>
+                        {companyProfile.resolved
+                          ? `Verified: ${companyProfile.company_name}${companyProfile.industry ? ` • ${companyProfile.industry}` : ''}`
+                          : companyProfile.message}
+                      </div>
+                    )}
                   </FormGroup>
 
                   <FormGroup>
-                    <Label htmlFor="focusArea">Focus Area / Sector (Optional)</Label>
-                    <Input
+                    <Label htmlFor="focusArea">Analysis Focus</Label>
+                    <Select
                       id="focusArea"
-                      value={focusArea}
-                      onChange={(e) => setFocusArea(e.target.value)}
-                      placeholder="e.g., EV transition, Q3 margins"
-                    />
+                      value={focusId}
+                      onChange={(e) => setFocusId(e.target.value)}
+                      disabled={resolvingCompany || !companyProfile || !companyProfile.has_evidence}
+                    >
+                      {focusOptions.map((opt) => (
+                        <option key={opt.id} value={opt.id}>
+                          {opt.label}
+                        </option>
+                      ))}
+                    </Select>
                   </FormGroup>
                 </FormRow>
 

@@ -12,6 +12,17 @@ const api = axios.create({
 // Report API
 // Update the generateReport function to include the usePinecone flag
 
+export const resolveCompany = async (companyName) => {
+  try {
+    const response = await api.get('/resolve-company', {
+      params: { company_name: companyName }
+    });
+    return response.data;
+  } catch (error) {
+    throw error;
+  }
+};
+
 export const generateReport = async (data) => {
   try {
     const response = await api.post('/generate-report', {
