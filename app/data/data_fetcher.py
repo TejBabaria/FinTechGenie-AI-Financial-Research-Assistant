@@ -2,9 +2,144 @@ from app.services.data_service import IndianStockService, NewsAPIService, Market
 from app.core.config import settings
 from typing import Dict, List, Any, Optional
 import logging
+import re
 import uuid
 import os
 from datetime import datetime
+
+_GENERIC_ROUNDUP_PATTERNS = (
+    "stocks to watch",
+    "top nifty",
+    "laggards",
+    "top gainers",
+    "top losers",
+    "mutual funds reshuffle",
+    "mutual funds raise cash",
+    "set to open for subscription",
+    "market wrap",
+    "closing bell",
+    "opening bell",
+)
+
+_JIO_TELECOM_EXCLUSIONS = (
+    "reliance jio",
+    "jio infocomm",
+    "jiocinema",
+    "jiohotstar",
+    "jiomart",
+    "jio mart",
+    "jio telecom",
+    "5g tariff",
+    "mobile subscriber",
+)
+
+_JIO_FINANCIAL_ALIASES = (
+    "jio financial services",
+    "jio financial",
+    "jiofin",
+    "jfsl",
+    "jio credit",
+    "jioblackrock",
+    "jio blackrock",
+    "jio payments bank",
+    "jio leasing",
+)
+
+
+def resolve_news_entity(query: Optional[str]) -> Optional[Dict[str, Any]]:
+    """Resolve a company name or ticker into a canonical news-filtering profile."""
+    raw = (query or "").strip()
+    if not raw:
+        return None
+    low = raw.lower()
+    if (
+        low in ("jiofin", "jfsl", "jio financial", "jio financial services", "jio financial services limited")
+        or ("jio" in low and ("financial" in low or "credit" in low or "blackrock" in low))
+    ):
+        return {
+            "canonical": "Jio Financial Services",
+            "search_query": '"Jio Financial Services" OR "Jio Credit" OR "JioBlackRock" OR "JIOFIN"',
+            "aliases": list(_JIO_FINANCIAL_ALIASES),
+            "exclusions": list(_JIO_TELECOM_EXCLUSIONS),
+        }
+
+    cleaned = re.sub(r"\b(limited|ltd\.?|inc\.?|corp\.?|corporation|plc)\b", "", low).strip()
+    aliases = [a for a in {low, cleaned} if len(a) >= 2]
+    return {
+        "canonical": raw,
+        "search_query": f'"{raw}"' if len(raw.split()) > 1 and " OR " not in raw else raw,
+        "aliases": aliases,
+        "exclusions": [],
+    }
+
+
+def _normalize_news_title(title: str) -> str:
+    t = re.sub(r"[^a-z0-9\s]", " ", (title or "").lower())
+    return re.sub(r"\s+", " ", t).strip()
+
+
+def filter_and_rank_company_news(
+    documents: List[Dict[str, Any]],
+    company_query: Optional[str],
+) -> List[Dict[str, Any]]:
+    """
+    Filter out unrelated/telecom/generic-roundup stories when a company is specified,
+    rank by company relevance and recency, and deduplicate syndicated articles
+    while preserving publication dates and source URLs.
+    """
+    entity = resolve_news_entity(company_query)
+    scored: List[tuple] = []
+
+    for doc in documents:
+        md = doc.get("metadata", {}) or {}
+        title = str(md.get("title") or "").strip()
+        body = str(doc.get("text") or "").strip()
+        title_low = title.lower()
+        full_low = f"{title_low} {body.lower()}"
+
+        if entity is not None:
+            aliases = entity["aliases"]
+            exclusions = entity["exclusions"]
+
+            has_alias_in_title = any(a in title_low for a in aliases)
+            has_alias_anywhere = has_alias_in_title or any(a in full_low for a in aliases)
+            if not has_alias_anywhere:
+                continue
+
+            if exclusions and any(ex in full_low for ex in exclusions) and not has_alias_in_title:
+                continue
+
+            is_roundup = any(p in title_low for p in _GENERIC_ROUNDUP_PATTERNS)
+            if is_roundup and not has_alias_in_title:
+                continue
+
+            score = (10 if has_alias_in_title else 4) - (6 if is_roundup else 0)
+        else:
+            score = 0
+
+        pub = str(md.get("published_at") or md.get("date") or "")
+        scored.append((score, pub, doc))
+
+    scored.sort(key=lambda x: (x[0], x[1]), reverse=True)
+
+    deduped: List[Dict[str, Any]] = []
+    seen_urls = set()
+    seen_titles = set()
+    for _, _, doc in scored:
+        md = doc.get("metadata", {}) or {}
+        url = str(md.get("url") or "").strip().lower()
+        norm_title = _normalize_news_title(str(md.get("title") or ""))
+        if url and url in seen_urls:
+            continue
+        if norm_title and norm_title in seen_titles:
+            continue
+        if url:
+            seen_urls.add(url)
+        if norm_title:
+            seen_titles.add(norm_title)
+        deduped.append(doc)
+
+    return deduped
 
 class FinancialDataFetcher:
     """Class for fetching and processing financial data from various sources"""
@@ -25,17 +160,13 @@ class FinancialDataFetcher:
         Returns:
             List of processed news documents
         """
-        # Prepare search query with exact company/subsidiary aliases where helpful
-        search_query = query
+        # Prepare search query with canonical company/subsidiary aliases where helpful
+        raw_target = query or (symbols[0] if symbols else None)
+        entity = resolve_news_entity(raw_target)
+        search_query = entity["search_query"] if entity else None
         if not search_query and symbols:
             search_query = " OR ".join(symbols)
-        if search_query:
-            lower_q = search_query.lower()
-            if "jio" in lower_q and "financial" in lower_q or lower_q.strip() == "jiofin":
-                search_query = '"Jio Financial Services" OR "Jio Credit" OR "JioBlackRock"'
-            elif len(search_query.split()) > 1 and " OR " not in search_query:
-                search_query = f'"{search_query}"'
-            
+
         news_data = await self.news_api_service.get_financial_news(query=search_query, page_size=50)
         
         if "error" in news_data:
@@ -60,7 +191,7 @@ class FinancialDataFetcher:
             }
             documents.append(doc)
             
-        return documents
+        return filter_and_rank_company_news(documents, raw_target)
         
     async def fetch_news_with_sentiment(self, symbols: List[str]) -> List[Dict[str, Any]]:
         """
@@ -318,6 +449,10 @@ class FinancialDataFetcher:
                 
         except Exception as e:
             logging.error(f"Error processing Indian stock news: {str(e)}")
+
+        if stock_id:
+            return filter_and_rank_company_news(documents, stock_id)
+        return filter_and_rank_company_news(documents, None)
             
         logging.info(f"Total Indian stock news documents: {len(documents)}")
         return documents

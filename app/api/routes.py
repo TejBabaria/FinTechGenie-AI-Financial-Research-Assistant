@@ -960,13 +960,15 @@ async def get_sentiment_news(symbols: str, index_data: bool = False):
 @router.get("/fetch-indian-stock-news", response_model=Dict[str, Any])
 async def get_indian_stock_news(
     stock_id: Optional[str] = None,
+    company: Optional[str] = None,
     category: Optional[str] = None,
     limit: int = 10,
     index_data: bool = False
 ):
     """Fetch news from Indian Stock API with option to index"""
     try:
-        news_data = await financial_data_fetcher.fetch_indian_stock_news(stock_id, category, limit)
+        effective_target = (company or stock_id or "").strip() or None
+        news_data = await financial_data_fetcher.fetch_indian_stock_news(effective_target, category, limit)
         
         if index_data and news_data:
             return await index_data_helper(news_data, "indian_stock_news")
