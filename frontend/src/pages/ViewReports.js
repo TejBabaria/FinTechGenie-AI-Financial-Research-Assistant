@@ -4,6 +4,8 @@ import api, { fetchIndianStockNews } from '../services/api';
 import { FiLoader, FiAlertCircle, FiFileText, FiCalendar, FiRefreshCw, FiSearch } from 'react-icons/fi';
 import Card from '../components/Card';
 import Button from '../components/Button';
+import StockAutocomplete from '../components/StockAutocomplete';
+import { GLOBAL_AND_INDIAN_COMPANIES } from '../data/indianStocks';
 
 const PageContainer = styled.div`
   padding: 3rem 0;
@@ -384,20 +386,16 @@ const ViewReports = () => {
             flexWrap: 'wrap'
           }}
         >
-          <input
-            type="text"
-            value={stockQuery}
-            onChange={(e) => setStockQuery(e.target.value)}
-            placeholder="Filter by company / stock (e.g., TCS, RELIANCE) or leave blank for all"
-            style={{
-              flex: 1,
-              minWidth: '240px',
-              padding: '0.75rem',
-              borderRadius: '0.5rem',
-              border: '1px solid #cbd5e1',
-              fontSize: '1rem'
-            }}
-          />
+          <div style={{ flex: 1, minWidth: '240px' }}>
+            <StockAutocomplete
+              id="news-company-search"
+              value={stockQuery}
+              onChange={setStockQuery}
+              options={GLOBAL_AND_INDIAN_COMPANIES}
+              placeholder="Filter by company / stock (e.g., Jio Financial Services, TCS) or leave blank"
+              strict={false}
+            />
+          </div>
           <Button type="submit" disabled={loading}>
             <FiSearch style={{ marginRight: '0.4rem' }} />
             Fetch News

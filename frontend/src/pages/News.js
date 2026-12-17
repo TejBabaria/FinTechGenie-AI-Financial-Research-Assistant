@@ -325,10 +325,10 @@ const formatAmount = (value, displayName = '') => {
 const News = () => {
   const navigate = useNavigate();
   const [news, setNews] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [connectionError, setConnectionError] = useState(false);
-  const [symbol, setSymbol] = useState('Jio Financial Services Limited');
+  const [symbol, setSymbol] = useState('');
   const [stockType, setStockType] = useState('');
   const [query, setQuery] = useState('');
   const [stockData, setStockData] = useState(null);
@@ -336,6 +336,12 @@ const News = () => {
   const requestIdRef = useRef(0);
 
   const fetchNewsData = async () => {
+    const cleanSymbol = symbol.trim();
+    if (!cleanSymbol) {
+      setError('Please select or enter a company name before fetching stock data.');
+      setStockData(null);
+      return;
+    }
     const reqId = ++requestIdRef.current;
     try {
       setLoading(true);
@@ -344,13 +350,13 @@ const News = () => {
       setStockData(null);
       
       const response = await fetchNews({
-        stock_name: symbol,
+        stock_name: cleanSymbol,
         index_data: false
       });
       
       if (reqId !== requestIdRef.current) return;
       if (!response?.data || response.data.length === 0) {
-        setError(`No stock information found for "${symbol}". Please select a listed equity from the dropdown.`);
+        setError(`No stock information found for "${cleanSymbol}". Please select a listed equity from the dropdown.`);
         setStockData(null);
       } else {
         setStockData(response);
@@ -372,10 +378,6 @@ const News = () => {
       setLoading(false);
     }
   };
-
-  useEffect(() => {
-    fetchNewsData();
-  }, []);
 
   const handleSubmit = (e) => {
     e.preventDefault();
@@ -658,8 +660,8 @@ const News = () => {
         ) : !connectionError && !error && renderStockData()}
         
         {!loading && !connectionError && !error && !stockData && (
-          <div style={{ textAlign: 'center', marginTop: '2rem' }}>
-            <p>No stock information found.</p>
+          <div style={{ textAlign: 'center', marginTop: '2rem', opacity: 0.78 }}>
+            <p>Select or enter a listed Indian company above and click <strong>Fetch Stock Data</strong> to view live NSE/BSE quotes, financials, and peer metrics.</p>
           </div>
         )}
       </div>

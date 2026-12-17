@@ -1,7 +1,7 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import styled from 'styled-components';
-import api from '../services/api';
+import api, { detectDocumentType } from '../services/api';
 import { FiUpload, FiCheck, FiAlertCircle, FiLoader, FiFileText, FiDatabase, FiFile } from 'react-icons/fi';
 import Card from '../components/Card';
 import Button from '../components/Button';
@@ -164,10 +164,14 @@ const DataIndexer = () => {
   const [file, setFile] = useState(null);
   const [textContent, setTextContent] = useState('');
   const [source, setSource] = useState('');
-  const [docType, setDocType] = useState('financial_report');
+  const [docType, setDocType] = useState('');
+  const [detecting, setDetecting] = useState(false);
+  const [detectedLabel, setDetectedLabel] = useState('');
+  const [detectAmbiguous, setDetectAmbiguous] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
+  const detectReqIdRef = useRef(0);
   
   // CSV specific fields
   const [textColumn, setTextColumn] = useState('');
@@ -178,9 +182,76 @@ const DataIndexer = () => {
   const [textField, setTextField] = useState('');
   const [sourceField, setSourceField] = useState('');
   const [dateField, setDateField] = useState('');
+
+  const clearDetection = () => {
+    detectReqIdRef.current += 1;
+    setDetecting(false);
+    setDetectedLabel('');
+    setDetectAmbiguous(false);
+    setDocType('');
+  };
+
+  const runDetection = async (targetFile, targetType, colName, fieldName) => {
+    if (!targetFile) return;
+    if (targetType === 'csv' && !colName.trim()) return;
+    if (targetType === 'json' && !fieldName.trim()) return;
+
+    const reqId = ++detectReqIdRef.current;
+    setDetecting(true);
+    setDetectedLabel('');
+    setDetectAmbiguous(false);
+    setError('');
+
+    try {
+      const fd = new FormData();
+      fd.append('file', targetFile);
+      fd.append('index_type', targetType);
+      if (targetType === 'csv') fd.append('text_column', colName.trim());
+      if (targetType === 'json') fd.append('text_field', fieldName.trim());
+
+      const res = await detectDocumentType(fd);
+      if (reqId !== detectReqIdRef.current) return;
+
+      if (!res.ambiguous && res.detected_type) {
+        setDetectedLabel(res.detected_label);
+        setDocType(res.detected_type);
+        setDetectAmbiguous(false);
+      } else {
+        setDetectedLabel('');
+        setDocType('');
+        setDetectAmbiguous(true);
+      }
+    } catch (err) {
+      if (reqId !== detectReqIdRef.current) return;
+      setDetectedLabel('');
+      setDetectAmbiguous(false);
+      setError(err.response?.data?.detail || 'Could not inspect document content.');
+    } finally {
+      if (reqId === detectReqIdRef.current) setDetecting(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!file) return;
+    if (indexType === 'pdf') {
+      runDetection(file, 'pdf', '', '');
+      return;
+    }
+    if (indexType === 'csv' && textColumn.trim()) {
+      const t = setTimeout(() => runDetection(file, 'csv', textColumn, ''), 500);
+      return () => clearTimeout(t);
+    }
+    if (indexType === 'json' && textField.trim()) {
+      const t = setTimeout(() => runDetection(file, 'json', '', textField), 500);
+      return () => clearTimeout(t);
+    }
+  }, [file, indexType, textColumn, textField]);
   
   const handleFileChange = (e) => {
     if (e.target.files.length > 0) {
+      clearDetection();
+      setError('');
+      setSuccess('');
       setFile(e.target.files[0]);
       e.target.value = '';
     }
@@ -197,6 +268,11 @@ const DataIndexer = () => {
       
       if (!file) {
         setError('Please select a file to upload.');
+        setLoading(false);
+        return;
+      }
+      if (!docType) {
+        setError('Please select a document type before indexing.');
         setLoading(false);
         return;
       }
@@ -244,6 +320,7 @@ const DataIndexer = () => {
       
       // Reset form
       setFile(null);
+      clearDetection();
       setTextContent('');
       if (indexType === 'text') {
         setSource('');
@@ -448,19 +525,35 @@ const DataIndexer = () => {
           )}
           
           <FormGroup>
-            <Label htmlFor="docType">Document Type</Label>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem', flexWrap: 'wrap', gap: '0.5rem' }}>
+              <Label htmlFor="docType" style={{ marginBottom: 0 }}>Document Type *</Label>
+              {detecting && (
+                <span style={{ fontSize: '0.82rem', color: '#60A5FA' }}>Detecting type from content...</span>
+              )}
+              {!detecting && detectedLabel && (
+                <span style={{ fontSize: '0.82rem', fontWeight: 600, color: '#34D399' }}>
+                  Detected: {detectedLabel}
+                </span>
+              )}
+              {!detecting && detectAmbiguous && (
+                <span style={{ fontSize: '0.82rem', color: '#FBBF24' }}>
+                  Ambiguous content — please choose a type
+                </span>
+              )}
+            </div>
             <select
               id="docType"
               value={docType}
               onChange={(e) => setDocType(e.target.value)}
+              required
               style={{
                 width: '100%',
                 padding: '0.75rem',
                 borderRadius: '0.5rem',
-                border: '1px solid #E5E7EB',
-                backgroundColor: 'white'
+                border: '1px solid #293449',
               }}
             >
+              <option value="">-- Select Document Type --</option>
               <option value="financial_report">Financial Report</option>
               <option value="news_article">News Article</option>
               <option value="market_analysis">Market Analysis</option>
@@ -497,7 +590,7 @@ const DataIndexer = () => {
         <IndexingOptions>
           <OptionCard 
             selected={indexType === 'pdf'} 
-            onClick={() => { setIndexType('pdf'); setFile(null); setError(''); setSuccess(''); }}
+            onClick={() => { setIndexType('pdf'); setFile(null); clearDetection(); setError(''); setSuccess(''); }}
           >
             <OptionIcon>
               <FiUpload />
@@ -508,7 +601,7 @@ const DataIndexer = () => {
 
           <OptionCard 
             selected={indexType === 'csv'} 
-            onClick={() => { setIndexType('csv'); setFile(null); setError(''); setSuccess(''); }}
+            onClick={() => { setIndexType('csv'); setFile(null); clearDetection(); setError(''); setSuccess(''); }}
           >
             <OptionIcon>
               <FiDatabase />
@@ -519,7 +612,7 @@ const DataIndexer = () => {
           
           <OptionCard 
             selected={indexType === 'json'} 
-            onClick={() => { setIndexType('json'); setFile(null); setError(''); setSuccess(''); }}
+            onClick={() => { setIndexType('json'); setFile(null); clearDetection(); setError(''); setSuccess(''); }}
           >
             <OptionIcon>
               <FiFile />

@@ -1,9 +1,25 @@
 import os
 import json
+import re
 import pandas as pd
-from typing import List, Dict, Any, Optional
+from typing import List, Dict, Any, Optional, Tuple
 from app.services.retrieval_service import RetrievalService
 import uuid
+
+APPROVED_DOC_TYPES: Dict[str, str] = {
+    "financial_report": "Financial Report",
+    "news_article": "News Article",
+    "market_analysis": "Market Analysis",
+    "company_filing": "Company Filing",
+    "research_paper": "Research Paper",
+}
+
+def validate_doc_type(doc_type: Optional[str]) -> str:
+    clean = (doc_type or "").strip()
+    if clean not in APPROVED_DOC_TYPES:
+        allowed = ", ".join(f"{k} ({v})" for k, v in APPROVED_DOC_TYPES.items())
+        raise ValueError(f"Unsupported document type '{clean}'. Allowed types: {allowed}")
+    return clean
 
 class DataIndexer:
     def __init__(self):
@@ -62,31 +78,17 @@ class DataIndexer:
         await self.retrieval_service.index_document(document)
         return doc_id
     
-    async def index_csv_file(self, 
-                            file_path: str, 
-                            text_column: str,
-                            source_column: Optional[str] = None,
-                            date_column: Optional[str] = None,
-                            doc_type: str = "structured_data") -> List[str]:
-        """
-        Index documents from a CSV file
-        
-        Args:
-            file_path: Path to CSV file
-            text_column: Column containing text to index
-            source_column: Column containing source information (optional)
-            date_column: Column containing date information (optional)
-            doc_type: Type of document
-            
-        Returns:
-            List of document IDs
-        """
-        # Read CSV
+    def extract_csv_records(
+        self,
+        file_path: str,
+        text_column: str,
+        source_column: Optional[str] = None,
+        date_column: Optional[str] = None,
+    ) -> List[Dict[str, Any]]:
         df = pd.read_csv(file_path)
         if text_column not in df.columns:
             raise ValueError(f"Column '{text_column}' not found in CSV. Available columns: {', '.join(df.columns)}")
-        
-        doc_ids = []
+        records = []
         for _, row in df.iterrows():
             raw_text = row[text_column]
             if pd.isna(raw_text) or not str(raw_text).strip():
@@ -94,49 +96,42 @@ class DataIndexer:
             text = str(raw_text).strip()[:30000]
             source = row[source_column] if source_column and source_column in row and not pd.isna(row[source_column]) else os.path.basename(file_path)
             date = row[date_column] if date_column and date_column in row and not pd.isna(row[date_column]) else None
-            
-            # Create metadata from row
             metadata = {col: row[col] for col in df.columns if col not in [text_column]}
-            
-            # Index document
+            records.append({"text": text, "source": str(source), "date": str(date) if date else None, "metadata": metadata})
+        if not records:
+            raise ValueError("No usable records found in the CSV file.")
+        return records
+
+    async def index_csv_file(self, 
+                            file_path: str, 
+                            text_column: str,
+                            source_column: Optional[str] = None,
+                            date_column: Optional[str] = None,
+                            doc_type: str = "financial_report") -> List[str]:
+        """Index documents from a CSV file"""
+        validated_type = validate_doc_type(doc_type)
+        records = self.extract_csv_records(file_path, text_column, source_column, date_column)
+        doc_ids = []
+        for rec in records:
             doc_id = await self.index_text_document(
-                text=text,
-                source=str(source),
-                doc_type=doc_type,
-                date=str(date) if date else None,
-                metadata=metadata
+                text=rec["text"],
+                source=rec["source"],
+                doc_type=validated_type,
+                date=rec["date"],
+                metadata=rec["metadata"]
             )
             doc_ids.append(doc_id)
-
-        if not doc_ids:
-            raise ValueError("No usable records found in the CSV file.")
-            
         return doc_ids
-    
-    async def index_json_file(self, 
-                             file_path: str,
-                             text_field: str,
-                             source_field: Optional[str] = None,
-                             date_field: Optional[str] = None,
-                             doc_type: str = "structured_data") -> List[str]:
-        """
-        Index documents from a JSON file
-        
-        Args:
-            file_path: Path to JSON file
-            text_field: Field containing text to index
-            source_field: Field containing source information (optional)
-            date_field: Field containing date information (optional)
-            doc_type: Type of document
-            
-        Returns:
-            List of document IDs
-        """
-        # Read JSON
+
+    def extract_json_records(
+        self,
+        file_path: str,
+        text_field: str,
+        source_field: Optional[str] = None,
+        date_field: Optional[str] = None,
+    ) -> List[Dict[str, Any]]:
         with open(file_path, 'r', encoding='utf-8') as f:
             data = json.load(f)
-            
-        # Handle both single object and list of objects
         if isinstance(data, dict):
             data = [data]
         elif not isinstance(data, list):
@@ -150,8 +145,8 @@ class DataIndexer:
                 else:
                     return None
             return cur
-            
-        doc_ids = []
+
+        records = []
         for item in data:
             if not isinstance(item, dict):
                 continue
@@ -166,48 +161,64 @@ class DataIndexer:
             source = str(raw_source).strip() if raw_source else os.path.basename(file_path)
             raw_date = _get_nested(item, date_field) if date_field else None
             date = str(raw_date).strip() if raw_date else None
-            
-            # Index document
+            records.append({"text": text, "source": source, "date": date, "metadata": item})
+        if not records:
+            raise ValueError(f"No usable records found for field '{text_field}' in the JSON file.")
+        return records
+
+    async def index_json_file(self, 
+                             file_path: str,
+                             text_field: str,
+                             source_field: Optional[str] = None,
+                             date_field: Optional[str] = None,
+                             doc_type: str = "financial_report") -> List[str]:
+        """Index documents from a JSON file"""
+        validated_type = validate_doc_type(doc_type)
+        records = self.extract_json_records(file_path, text_field, source_field, date_field)
+        doc_ids = []
+        for rec in records:
             doc_id = await self.index_text_document(
-                text=text,
-                source=source,
-                doc_type=doc_type,
-                date=date,
-                metadata=item
+                text=rec["text"],
+                source=rec["source"],
+                doc_type=validated_type,
+                date=rec["date"],
+                metadata=rec["metadata"]
             )
             doc_ids.append(doc_id)
-
-        if not doc_ids:
-            raise ValueError(f"No usable records found for field '{text_field}' in the JSON file.")
-            
         return doc_ids
+
+    def extract_pdf_records(self, file_path: str, source: Optional[str] = None) -> List[Dict[str, Any]]:
+        from pypdf import PdfReader
+        reader = PdfReader(file_path)
+        source_name = source or os.path.basename(file_path)
+        records = []
+        for page_num, page in enumerate(reader.pages, start=1):
+            text = (page.extract_text() or "").strip()
+            if not text:
+                continue
+            records.append({
+                "text": text[:30000],
+                "source": source_name,
+                "metadata": {"page": page_num, "file_name": os.path.basename(file_path)},
+            })
+        if not records:
+            raise ValueError("No extractable text found in PDF (it may be scanned or empty).")
+        return records
 
     async def index_pdf_file(self,
                              file_path: str,
                              source: Optional[str] = None,
                              doc_type: str = "financial_report") -> List[str]:
         """Index text extracted from each page of a PDF file"""
-        from pypdf import PdfReader
-
-        reader = PdfReader(file_path)
+        validated_type = validate_doc_type(doc_type)
+        records = self.extract_pdf_records(file_path, source)
         doc_ids = []
-        source_name = source or os.path.basename(file_path)
-
-        for page_num, page in enumerate(reader.pages, start=1):
-            text = (page.extract_text() or "").strip()
-            if not text:
-                continue
-            # Truncate to stay well under Pinecone's 40KB metadata limit
-            text = text[:30000]
+        for rec in records:
             doc_id = await self.index_text_document(
-                text=text,
-                source=source_name,
-                doc_type=doc_type,
-                metadata={"page": page_num, "file_name": os.path.basename(file_path)}
+                text=rec["text"],
+                source=rec["source"],
+                doc_type=validated_type,
+                metadata=rec["metadata"]
             )
             doc_ids.append(doc_id)
-
-        if not doc_ids:
-            raise ValueError("No extractable text found in PDF (it may be scanned or empty).")
-
         return doc_ids

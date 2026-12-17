@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useMemo, useId } from 'react';
 import styled from 'styled-components';
 
 const Wrapper = styled.div`
@@ -46,8 +46,9 @@ const OptionItem = styled.li`
   cursor: pointer;
   font-size: 0.9rem;
   font-weight: 500;
-  color: ${props => props.theme.colors.text};
-  transition: background-color 0.15s ease, color 0.15s ease;
+  color: ${props => (props.$highlighted ? props.theme.colors.primary : props.theme.colors.text)};
+  background-color: ${props => (props.$highlighted ? `${props.theme.colors.primary}20` : 'transparent')};
+  transition: background-color 0.12s ease, color 0.12s ease;
 
   &:hover {
     background-color: ${props => props.theme.colors.primary}20;
@@ -71,12 +72,17 @@ const StockAutocomplete = ({
   strict = true,
 }) => {
   const [isOpen, setIsOpen] = useState(false);
+  const [highlightedIndex, setHighlightedIndex] = useState(-1);
   const wrapperRef = useRef(null);
+  const optionRefs = useRef([]);
+  const generatedId = useId();
+  const listboxId = `${id || generatedId}-listbox`;
 
   useEffect(() => {
     const handleClickOutside = (e) => {
       if (wrapperRef.current && !wrapperRef.current.contains(e.target)) {
         setIsOpen(false);
+        setHighlightedIndex(-1);
       }
     };
     document.addEventListener('mousedown', handleClickOutside);
@@ -84,45 +90,101 @@ const StockAutocomplete = ({
   }, []);
 
   const query = (value || '').trim().toLowerCase();
-  const filtered = query
-    ? options.filter(item => item.toLowerCase().startsWith(query))
-    : options;
+  const visibleOptions = useMemo(() => {
+    const matches = query
+      ? options.filter(item => item.toLowerCase().startsWith(query))
+      : options;
+    return matches.slice(0, 50);
+  }, [options, query]);
+
+  useEffect(() => {
+    setHighlightedIndex(-1);
+  }, [query, options]);
+
+  useEffect(() => {
+    if (highlightedIndex >= 0 && optionRefs.current[highlightedIndex]) {
+      optionRefs.current[highlightedIndex].scrollIntoView({ block: 'nearest' });
+    }
+  }, [highlightedIndex]);
 
   const handleSelect = (item) => {
     onChange(item);
     setIsOpen(false);
+    setHighlightedIndex(-1);
   };
+
+  const handleKeyDown = (e) => {
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      if (!isOpen) {
+        setIsOpen(true);
+        setHighlightedIndex(visibleOptions.length > 0 ? 0 : -1);
+      } else if (visibleOptions.length > 0) {
+        setHighlightedIndex(prev => (prev + 1) % visibleOptions.length);
+      }
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      if (!isOpen) {
+        setIsOpen(true);
+        setHighlightedIndex(visibleOptions.length > 0 ? visibleOptions.length - 1 : -1);
+      } else if (visibleOptions.length > 0) {
+        setHighlightedIndex(prev => (prev <= 0 ? visibleOptions.length - 1 : prev - 1));
+      }
+    } else if (e.key === 'Enter') {
+      if (isOpen && highlightedIndex >= 0 && visibleOptions[highlightedIndex]) {
+        e.preventDefault();
+        handleSelect(visibleOptions[highlightedIndex]);
+      }
+    } else if (e.key === 'Escape') {
+      if (isOpen) {
+        e.preventDefault();
+        setIsOpen(false);
+        setHighlightedIndex(-1);
+      }
+    } else if (e.key === 'Tab') {
+      setIsOpen(false);
+      setHighlightedIndex(-1);
+    }
+  };
+
+  const activeDescendant =
+    isOpen && highlightedIndex >= 0 && visibleOptions[highlightedIndex]
+      ? `${listboxId}-opt-${highlightedIndex}`
+      : undefined;
 
   return (
     <Wrapper ref={wrapperRef}>
       <StyledInput
         id={id}
         type="text"
+        role="combobox"
+        aria-expanded={isOpen}
+        aria-autocomplete="list"
+        aria-controls={listboxId}
+        aria-activedescendant={activeDescendant}
         value={value}
         onChange={(e) => {
           onChange(e.target.value);
           setIsOpen(true);
         }}
         onFocus={() => setIsOpen(true)}
-        onKeyDown={(e) => {
-          if (e.key === 'Escape') {
-            setIsOpen(false);
-          } else if (e.key === 'ArrowDown' && filtered.length > 0) {
-            e.preventDefault();
-            setIsOpen(true);
-            handleSelect(filtered[0]);
-          }
-        }}
+        onKeyDown={handleKeyDown}
         placeholder={placeholder}
         required={required}
         autoComplete="off"
       />
       {isOpen && (
-        <Dropdown>
-          {filtered.length > 0 ? (
-            filtered.slice(0, 50).map((item) => (
+        <Dropdown id={listboxId} role="listbox">
+          {visibleOptions.length > 0 ? (
+            visibleOptions.map((item, idx) => (
               <OptionItem
                 key={item}
+                id={`${listboxId}-opt-${idx}`}
+                ref={(el) => { optionRefs.current[idx] = el; }}
+                role="option"
+                aria-selected={idx === highlightedIndex}
+                $highlighted={idx === highlightedIndex}
+                onMouseEnter={() => setHighlightedIndex(idx)}
                 onMouseDown={(e) => {
                   e.preventDefault();
                   handleSelect(item);

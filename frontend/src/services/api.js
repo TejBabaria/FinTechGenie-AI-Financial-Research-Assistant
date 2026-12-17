@@ -45,6 +45,19 @@ export const indexTextData = async (data) => {
   }
 };
 
+export const detectDocumentType = async (formData) => {
+  try {
+    const response = await api.post('/detect-doc-type', formData, {
+      headers: {
+        'Content-Type': 'multipart/form-data',
+      },
+    });
+    return response.data;
+  } catch (error) {
+    throw error;
+  }
+};
+
 export const indexCsvData = async (formData) => {
   try {
     const response = await api.post('/index-csv', formData, {

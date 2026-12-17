@@ -11,7 +11,7 @@ from app.services.focus_taxonomy import (
     validate_focus_for_options,
     validate_and_normalize_sections,
 )
-from app.data.indexing import DataIndexer
+from app.data.indexing import DataIndexer, APPROVED_DOC_TYPES, validate_doc_type
 from app.data.data_fetcher import FinancialDataFetcher
 from datetime import datetime
 import asyncio
@@ -561,6 +561,48 @@ async def delete_report(report_id: int):
         raise HTTPException(status_code=500, detail=f"Error deleting report: {str(e)}")
 
 # Document indexing endpoints
+@router.post("/detect-doc-type", response_model=Dict[str, Any])
+async def detect_document_type_endpoint(
+    file: UploadFile = File(...),
+    index_type: str = Form(...),
+    text_column: Optional[str] = Form(None),
+    text_field: Optional[str] = Form(None),
+):
+    """Extract text from uploaded PDF/CSV/JSON and classify into one of the 5 approved categories"""
+    clean_type = (index_type or "").strip().lower()
+    if clean_type not in ("pdf", "csv", "json"):
+        raise HTTPException(status_code=422, detail="index_type must be pdf, csv, or json.")
+
+    file_path = os.path.join(tempfile.gettempdir(), f"{uuid.uuid4()}_{os.path.basename(file.filename or 'upload')}")
+    try:
+        with open(file_path, "wb") as f:
+            f.write(await file.read())
+
+        if clean_type == "pdf":
+            records = data_indexer.extract_pdf_records(file_path)
+        elif clean_type == "csv":
+            if not text_column or not text_column.strip():
+                raise HTTPException(status_code=422, detail="text_column is required to inspect CSV content.")
+            records = data_indexer.extract_csv_records(file_path, text_column.strip())
+        else:
+            if not text_field or not text_field.strip():
+                raise HTTPException(status_code=422, detail="text_field is required to inspect JSON content.")
+            records = data_indexer.extract_json_records(file_path, text_field.strip())
+
+        sample_text = "\n\n".join(r["text"] for r in records[:3])
+        result = report_generator.gemini_service.detect_document_type(sample_text)
+        result["allowed_types"] = [{"id": k, "label": v} for k, v in APPROVED_DOC_TYPES.items()]
+        return result
+    except HTTPException:
+        raise
+    except ValueError as ve:
+        raise HTTPException(status_code=400, detail=str(ve))
+    except Exception:
+        raise HTTPException(status_code=400, detail=f"Could not extract text from {clean_type.upper()} file.")
+    finally:
+        if os.path.exists(file_path):
+            os.remove(file_path)
+
 @router.post("/index-text", response_model=Dict[str, str])
 async def index_text(request: IndexTextRequest):
     """Index a text document"""
@@ -582,9 +624,13 @@ async def index_csv(
     text_column: str = Form(...),
     source_column: Optional[str] = Form(None),
     date_column: Optional[str] = Form(None),
-    doc_type: str = Form("structured_data")
+    doc_type: str = Form(...)
 ):
     """Index documents from a CSV file"""
+    try:
+        validate_doc_type(doc_type)
+    except ValueError as ve:
+        raise HTTPException(status_code=422, detail=str(ve))
     file_path = os.path.join(tempfile.gettempdir(), f"{uuid.uuid4()}_{os.path.basename(file.filename or 'upload.csv')}")
     try:
         with open(file_path, "wb") as f:
@@ -617,9 +663,13 @@ async def index_json(
     text_field: str = Form(...),
     source_field: Optional[str] = Form(None),
     date_field: Optional[str] = Form(None),
-    doc_type: str = Form("structured_data")
+    doc_type: str = Form(...)
 ):
     """Index documents from a JSON file"""
+    try:
+        validate_doc_type(doc_type)
+    except ValueError as ve:
+        raise HTTPException(status_code=422, detail=str(ve))
     file_path = os.path.join(tempfile.gettempdir(), f"{uuid.uuid4()}_{os.path.basename(file.filename or 'upload.json')}")
     try:
         with open(file_path, "wb") as f:
@@ -650,9 +700,13 @@ async def index_json(
 async def index_pdf(
     file: UploadFile = File(...),
     source: Optional[str] = Form(None),
-    doc_type: str = Form("financial_report")
+    doc_type: str = Form(...)
 ):
     """Index documents from a PDF file"""
+    try:
+        validate_doc_type(doc_type)
+    except ValueError as ve:
+        raise HTTPException(status_code=422, detail=str(ve))
     file_path = os.path.join(tempfile.gettempdir(), f"{uuid.uuid4()}_{os.path.basename(file.filename or 'upload.pdf')}")
     try:
         with open(file_path, "wb") as f:
