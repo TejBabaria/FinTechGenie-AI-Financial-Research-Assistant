@@ -473,6 +473,14 @@ const ReportGenerator = () => {
     requestSummaryForReport(report, false);
   }, [report]);
 
+  const stripDuplicateHeading = (section, body) => {
+    const raw = String(body || '');
+    const escSec = String(section || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    return raw
+      .replace(new RegExp(`^\\s*(?:#{1,6}\\s*|\\*\\*)?${escSec}(?:\\*\\*)?\\s*(?:\\n+|$)`, 'i'), '')
+      .trimStart();
+  };
+
   const handleDownloadDoc = () => {
     if (!report) return;
     const esc = (s) =>
@@ -487,7 +495,26 @@ const ReportGenerator = () => {
     let bodyHtml = `<h1>${title}</h1><p><strong>Report Type:</strong> ${rType}${genDate ? ` | <strong>Date:</strong> ${genDate}` : ''}</p><hr/>`;
     if (report.content && typeof report.content === 'object') {
       Object.entries(report.content).forEach(([sec, text]) => {
-        bodyHtml += `<h2>${esc(sec)}</h2><p>${esc(text).replace(/\n/g, '<br/>')}</p>`;
+        const cleanText = stripDuplicateHeading(sec, text);
+        const lines = cleanText.split('\n');
+        let secHtml = '';
+        let inList = false;
+        for (const line of lines) {
+          const trimmed = line.trim();
+          const bulletMatch = trimmed.match(/^[-*•]\s+(.*)$/);
+          if (bulletMatch) {
+            if (!inList) { secHtml += '<ul>'; inList = true; }
+            const item = esc(bulletMatch[1]).replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>');
+            secHtml += `<li>${item}</li>`;
+          } else {
+            if (inList) { secHtml += '</ul>'; inList = false; }
+            if (trimmed) {
+              secHtml += `<p>${esc(trimmed).replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>')}</p>`;
+            }
+          }
+        }
+        if (inList) secHtml += '</ul>';
+        bodyHtml += `<h2>${esc(sec)}</h2>${secHtml}`;
       });
     } else {
       bodyHtml += `<p>${esc(report.content || '').replace(/\n/g, '<br/>')}</p>`;
@@ -547,7 +574,11 @@ const ReportGenerator = () => {
     if (typeof report.content === 'object' && report.content !== null) {
       for (const [section, body] of Object.entries(report.content)) {
         addWrappedText(section, 13, true, 6);
-        addWrappedText(body.replace(/₹/g, 'Rs. ').replace(/[#*_`]/g, ''), 10.5, false, 14);
+        const cleanBody = stripDuplicateHeading(section, body)
+          .replace(/₹/g, 'Rs. ')
+          .replace(/^\s*[-*]\s+/gm, '• ')
+          .replace(/[#*_`]/g, '');
+        addWrappedText(cleanBody, 10.5, false, 14);
       }
     } else {
       addWrappedText(String(report.content || '').replace(/₹/g, 'Rs. ').replace(/[#*_`]/g, ''), 10.5, false, 14);
@@ -679,7 +710,7 @@ const ReportGenerator = () => {
       return Object.entries(report.content).map(([section, content]) => (
         <div key={section} id={`section-${toSectionSlug(section)}`} style={{ scrollMarginTop: '90px' }}>
           <h2>{section}</h2>
-          <ReactMarkdown>{content}</ReactMarkdown>
+          <ReactMarkdown>{stripDuplicateHeading(section, content)}</ReactMarkdown>
         </div>
       ));
     } else {
