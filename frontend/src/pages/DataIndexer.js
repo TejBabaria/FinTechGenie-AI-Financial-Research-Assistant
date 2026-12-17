@@ -165,6 +165,7 @@ const DataIndexer = () => {
   const [textContent, setTextContent] = useState('');
   const [source, setSource] = useState('');
   const [docType, setDocType] = useState('');
+  const [selectionSource, setSelectionSource] = useState(null); // 'auto' | 'manual' | null
   const [detecting, setDetecting] = useState(false);
   const [detectedLabel, setDetectedLabel] = useState('');
   const [detectAmbiguous, setDetectAmbiguous] = useState(false);
@@ -172,6 +173,7 @@ const DataIndexer = () => {
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
   const detectReqIdRef = useRef(0);
+  const selectionSourceRef = useRef(null);
   
   // CSV specific fields
   const [textColumn, setTextColumn] = useState('');
@@ -183,12 +185,28 @@ const DataIndexer = () => {
   const [sourceField, setSourceField] = useState('');
   const [dateField, setDateField] = useState('');
 
-  const clearDetection = () => {
+  const invalidateAutoDetection = ({ clearManual = false } = {}) => {
     detectReqIdRef.current += 1;
     setDetecting(false);
     setDetectedLabel('');
     setDetectAmbiguous(false);
-    setDocType('');
+    if (clearManual || selectionSourceRef.current !== 'manual') {
+      selectionSourceRef.current = null;
+      setSelectionSource(null);
+      setDocType('');
+    }
+  };
+
+  const clearDetection = () => {
+    invalidateAutoDetection({ clearManual: true });
+  };
+
+  const handleDocTypeChange = (e) => {
+    const value = e.target.value;
+    const nextSource = value ? 'manual' : null;
+    selectionSourceRef.current = nextSource;
+    setSelectionSource(nextSource);
+    setDocType(value);
   };
 
   const runDetection = async (targetFile, targetType, colName, fieldName) => {
@@ -214,17 +232,30 @@ const DataIndexer = () => {
 
       if (!res.ambiguous && res.detected_type) {
         setDetectedLabel(res.detected_label);
-        setDocType(res.detected_type);
         setDetectAmbiguous(false);
+        if (selectionSourceRef.current !== 'manual') {
+          selectionSourceRef.current = 'auto';
+          setSelectionSource('auto');
+          setDocType(res.detected_type);
+        }
       } else {
         setDetectedLabel('');
-        setDocType('');
         setDetectAmbiguous(true);
+        if (selectionSourceRef.current !== 'manual') {
+          selectionSourceRef.current = null;
+          setSelectionSource(null);
+          setDocType('');
+        }
       }
     } catch (err) {
       if (reqId !== detectReqIdRef.current) return;
       setDetectedLabel('');
       setDetectAmbiguous(false);
+      if (selectionSourceRef.current !== 'manual') {
+        selectionSourceRef.current = null;
+        setSelectionSource(null);
+        setDocType('');
+      }
       setError(err.response?.data?.detail || 'Could not inspect document content.');
     } finally {
       if (reqId === detectReqIdRef.current) setDetecting(false);
@@ -237,13 +268,20 @@ const DataIndexer = () => {
       runDetection(file, 'pdf', '', '');
       return;
     }
-    if (indexType === 'csv' && textColumn.trim()) {
-      const t = setTimeout(() => runDetection(file, 'csv', textColumn, ''), 500);
-      return () => clearTimeout(t);
+    if (indexType === 'csv') {
+      invalidateAutoDetection({ clearManual: false });
+      if (textColumn.trim()) {
+        const t = setTimeout(() => runDetection(file, 'csv', textColumn, ''), 500);
+        return () => clearTimeout(t);
+      }
+      return;
     }
-    if (indexType === 'json' && textField.trim()) {
-      const t = setTimeout(() => runDetection(file, 'json', '', textField), 500);
-      return () => clearTimeout(t);
+    if (indexType === 'json') {
+      invalidateAutoDetection({ clearManual: false });
+      if (textField.trim()) {
+        const t = setTimeout(() => runDetection(file, 'json', '', textField), 500);
+        return () => clearTimeout(t);
+      }
     }
   }, [file, indexType, textColumn, textField]);
   
@@ -532,19 +570,23 @@ const DataIndexer = () => {
               )}
               {!detecting && detectedLabel && (
                 <span style={{ fontSize: '0.82rem', fontWeight: 600, color: '#34D399' }}>
-                  Detected: {detectedLabel}
+                  {selectionSource === 'manual'
+                    ? `Detected suggestion: ${detectedLabel} (using your selection)`
+                    : `Detected: ${detectedLabel}`}
                 </span>
               )}
               {!detecting && detectAmbiguous && (
                 <span style={{ fontSize: '0.82rem', color: '#FBBF24' }}>
-                  Ambiguous content — please choose a type
+                  {selectionSource === 'manual'
+                    ? 'Ambiguous content (using your selection)'
+                    : 'Ambiguous content — please choose a type'}
                 </span>
               )}
             </div>
             <select
               id="docType"
               value={docType}
-              onChange={(e) => setDocType(e.target.value)}
+              onChange={handleDocTypeChange}
               required
               style={{
                 width: '100%',

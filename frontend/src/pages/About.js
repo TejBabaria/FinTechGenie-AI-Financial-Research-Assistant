@@ -48,16 +48,21 @@ const TechCard = styled(Card)`
 `;
 
 const TechLogo = styled.div`
-  width: 80px;
-  height: 80px;
+  width: 72px;
+  height: 72px;
   margin-bottom: 1.5rem;
   display: flex;
   align-items: center;
   justify-content: center;
+  border-radius: 16px;
+  background: ${props => props.theme.colors.backgroundSecondary || 'rgba(59, 130, 246, 0.08)'};
+  border: 1px solid ${props => props.theme.colors.border};
+  padding: 14px;
   
-  img {
-    max-width: 100%;
-    max-height: 100%;
+  svg {
+    width: 100%;
+    height: 100%;
+    display: block;
   }
 `;
 
@@ -168,32 +173,57 @@ const About = () => {
           
           <TechStackGrid>
             <TechCard>
-              <TechLogo>
-                <img src="https://upload.wikimedia.org/wikipedia/commons/thumb/a/a7/React-icon.svg/1200px-React-icon.svg.png" alt="React" />
+              <TechLogo aria-hidden="true">
+                <svg viewBox="-11.5 -10.23174 23 20.46348" xmlns="http://www.w3.org/2000/svg">
+                  <circle cx="0" cy="0" r="2.05" fill="#61dafb" />
+                  <g stroke="#61dafb" strokeWidth="1" fill="none">
+                    <ellipse rx="11" ry="4.2" />
+                    <ellipse rx="11" ry="4.2" transform="rotate(60)" />
+                    <ellipse rx="11" ry="4.2" transform="rotate(120)" />
+                  </g>
+                </svg>
               </TechLogo>
               <h3>React</h3>
               <p>Modern, responsive frontend user interface built with React and styled-components</p>
             </TechCard>
             
             <TechCard>
-              <TechLogo>
-                <img src="https://fastapi.tiangolo.com/img/logo-margin/logo-teal.png" alt="FastAPI" />
+              <TechLogo aria-hidden="true">
+                <svg viewBox="0 0 154 154" xmlns="http://www.w3.org/2000/svg">
+                  <circle cx="77" cy="77" r="77" fill="#05998B" />
+                  <path d="M81.375 18.667l-38.75 70H77.5l-4.875 46.666 38.75-70H76.5z" fill="#FFFFFF" />
+                </svg>
               </TechLogo>
               <h3>FastAPI</h3>
               <p>High-performance, easy-to-use API framework for our backend services</p>
             </TechCard>
             
             <TechCard>
-              <TechLogo>
-                <img src="https://cdn.worldvectorlogo.com/logos/google-gemini-1.svg" alt="Gemini AI" />
+              <TechLogo aria-hidden="true">
+                <svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+                  <defs>
+                    <linearGradient id="geminiGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                      <stop offset="0%" stopColor="#4285F4" />
+                      <stop offset="50%" stopColor="#9B72CB" />
+                      <stop offset="100%" stopColor="#D96570" />
+                    </linearGradient>
+                  </defs>
+                  <path
+                    d="M12 2C12.3 7.4 16.6 11.7 22 12C16.6 12.3 12.3 16.6 12 22C11.7 16.6 7.4 12.3 2 12C7.4 11.7 11.7 7.4 12 2Z"
+                    fill="url(#geminiGrad)"
+                  />
+                </svg>
               </TechLogo>
               <h3>Gemini AI</h3>
               <p>Advanced language model for generating comprehensive financial reports</p>
             </TechCard>
             
             <TechCard>
-              <TechLogo>
-                <img src="https://cdn.worldvectorlogo.com/logos/pinecone.svg" alt="Pinecone" />
+              <TechLogo aria-hidden="true">
+                <svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" fill="none">
+                  <path d="M12 2L17.5 8.5H14.5L18.5 14H15L19 19.5H5L9 14H5.5L9.5 8.5H6.5L12 2Z" fill="#00C4B4" />
+                  <rect x="10.75" y="19.5" width="2.5" height="2.5" rx="0.5" fill="#00C4B4" />
+                </svg>
               </TechLogo>
               <h3>Pinecone</h3>
               <p>Vector database for efficient semantic search and retrieval of financial data</p>
